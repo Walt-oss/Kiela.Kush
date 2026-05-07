@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Strain Finder</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f9f9f7;
+      color: #1a1a1a;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid #eee;
+      border-radius: 16px;
+      padding: 2.5rem 2rem;
+      width: 100%;
+      max-width: 420px;
+      margin: 2rem 1rem;
+    }
+
+    .logo {
+      font-size: 13px;
+      font-weight: 500;
+      color: #888;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 1.75rem;
+    }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 500;
+      margin-bottom: 0.4rem;
+    }
+
+    .subheading {
+      font-size: 14px;
+      color: #666;
+      margin-bottom: 2rem;
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .input-group label {
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #999;
+    }
+
+    .input-group input {
+      padding: 10px 12px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 14px;
+      color: #1a1a1a;
+      background: #fff;
+      outline: none;
+      transition: border-color 0.15s;
+      width: 100%;
+    }
+
+    .input-group input:focus { border-color: #1D9E75; }
+    .input-group input::placeholder { color: #bbb; }
+
+    .btn-submit {
+      margin-top: 0.5rem;
+      width: 100%;
+      padding: 12px;
+      background: #1D9E75;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-submit:hover { background: #0F6E56; }
+
+    .error-msg {
+      font-size: 13px;
+      color: #c0392b;
+      padding: 0.65rem 1rem;
+      border-radius: 8px;
+      background: #fdf0ee;
+      border: 1px solid #f5c6c0;
+      display: none;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+
+    <div class="logo">Strain Finder</div>
+    <h1>Create your account</h1>
+    <p class="subheading">Enter your details to get started.</p>
+
+    <div class="input-group">
+      <label for="name">Name</label>
+      <input type="text" id="name" placeholder="e.g. Alex">
+    </div>
+
+    <div class="input-group">
+      <label for="email">Email</label>
+      <input type="email" id="email" placeholder="you@example.com">
+    </div>
+
+    <div class="input-group">
+      <label for="desired_state">Desired State</label>
+      <label for="Creative & Optimistic">Creative & Optimistic</label><br>
+      <input type="radio" id="desired_state" placeholder="e.g. Euphoria"
+
+    <div class="input-group">
+      <label for="location">Location</label>
+      <input type="text" id="location" placeholder="e.g. Cape Town, South Africa">
+    </div>
+
+    <div class="input-group">
+      <label for="password">Password</label>
+      <input type="password" id="password" placeholder="Min. 8 characters">
+    </div>
+
+    <button class="btn-submit" id="submit-btn">Create account</button>
+    <div class="error-msg" id="error-msg"></div>
+
+  </div>
+
+  <script>
+    const submitBtn = document.getElementById('submit-btn');
+    const errorMsg  = document.getElementById('error-msg');
+
+    submitBtn.addEventListener('click', async () => {
+      errorMsg.style.display = 'none';
+
+      const name     = document.getElementById('name').value.trim();
+      const email    = document.getElementById('email').value.trim();
+      const location = document.getElementById('location').value.trim();
+      const password = document.getElementById('password').value;
+
+      if (!name || !email || !location || !password) {
+        errorMsg.textContent = 'Please fill in all fields.';
+        errorMsg.style.display = 'block';
+        return;
+      }
+
+      if (password.length < 8) {
+        errorMsg.textContent = 'Password must be at least 8 characters.';
+        errorMsg.style.display = 'block';
+        return;
+      }
+
+      try {
+        const res = await fetch('/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, location, password })
+        });
+
+        if (!res.ok) throw new Error(`Server error: ${res.status}`);
+
+        window.location.href = '/home';
+
+      } catch (err) {
+        errorMsg.textContent = 'Could not connect to the server. Make sure Flask is running.';
+        errorMsg.style.display = 'block';
+      }
+    });
+  </script>
+</body>
+</html>
