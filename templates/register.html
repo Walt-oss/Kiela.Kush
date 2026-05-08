@@ -105,8 +105,10 @@
       margin-top: 12px;
     }
   </style>
+
 </head>
 <body>
+  
   <div class="card">
 
     <div class="logo">Strain Finder</div>
@@ -124,9 +126,15 @@
     </div>
 
     <div class="input-group">
-      <label for="desired_state">Desired State</label>
-      <label for="Creative & Optimistic">Creative & Optimistic</label><br>
-      <input type="radio" id="desired_state" placeholder="e.g. Euphoria"
+      <label>Desired State</label>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <label><input type="radio" name="desired_state" value="creative_optimistic"> Creative &amp; Optimistic</label>
+        <label><input type="radio" name="desired_state" value="uplifted"> Uplifted</label>
+        <label><input type="radio" name="desired_state" value="body_relaxation"> Body Relaxation</label>
+        <label><input type="radio" name="desired_state" value="arousal"> Arousal</label>
+        <label><input type="radio" name="desired_state" value="social_confidence"> Social Confidence</label>
+      </div>
+    </div>
 
     <div class="input-group">
       <label for="location">Location</label>
@@ -154,8 +162,9 @@
       const email    = document.getElementById('email').value.trim();
       const location = document.getElementById('location').value.trim();
       const password = document.getElementById('password').value;
+      const desired  = document.querySelector('input[name="desired_state"]:checked')?.value || '';
 
-      if (!name || !email || !location || !password) {
+      if (!name || !email || !location || !password || !desired) {
         errorMsg.textContent = 'Please fill in all fields.';
         errorMsg.style.display = 'block';
         return;
@@ -171,10 +180,13 @@
         const res = await fetch('/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, location, password })
+          body: JSON.stringify({ name, email, location, password, desired_state: desired })
         });
 
-        if (!res.ok) throw new Error(`Server error: ${res.status}`);
+        if (!res.ok) {
+          const text = await res.text().catch(()=>null);
+          throw new Error(`Server error: ${res.status} ${text || ''}`);
+        }
 
         window.location.href = '/home';
 

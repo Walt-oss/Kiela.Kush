@@ -28,8 +28,8 @@ def register():
         location = data.get('location')
         password = data.get('password')
         desired_state = data.get('desired_state')
-    if name and email and location and password:
-        new_user = Users(name, email, location, password)
+    if name and email and location and password and desired_state:
+        new_user = Users(name, email, location, password, desired_state)
         db.session.add(new_user)
         db.session.commit()
         return render_template('Home.html')
@@ -75,6 +75,13 @@ class Users(db.Model):
      desired_feeling = db.Column("desired_feeling", db.String)
      subspecies = db.Column("subspecies", db.String)
      THC_Level = db.Column(db.Integer)
+     
+     def __init__(self, strain_name, desired_feeling, subspecies, THC_Level):
+         self.strain_name = strain_name
+         desired_feeling = desired_feeling
+         subspecies = subspecies
+         THC_Level = THC_Level 
+     
      
         
     
