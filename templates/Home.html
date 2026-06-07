@@ -1,5 +1,525 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>k.k — Home</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+
+<!-- Includes the Mapbox GL JS CSS stylesheet -->
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.24.0/mapbox-gl.css" rel="stylesheet">
+<!-- Imports the Mapbox GL JS bundle -->
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.24.0/mapbox-gl.js"></script>
+
+<style>
+    :root {
+      --bg: #080808;
+      --surface: rgba(255,255,255,0.04);
+      --surface-hover: rgba(255,255,255,0.07);
+      --border: rgba(255,255,255,0.08);
+      --border-focus: rgba(212,184,245,0.3);
+      --text-primary: #f0ede8;
+      --text-secondary: rgba(240,237,232,0.45);
+      --accent: #d4b8f5;
+      --accent-dim: rgba(212,184,245,0.12);
+      --accent-btn-text: #1a0a2e;
+      --liked: #f472b6;
+      --card-bg: rgba(255,255,255,0.035);
+    }
+
+    [data-theme="light"] {
+      --bg: #f5f2fc;
+      --surface: rgba(0,0,0,0.04);
+      --surface-hover: rgba(0,0,0,0.06);
+      --border: rgba(0,0,0,0.09);
+      --border-focus: rgba(124,63,192,0.3);
+      --text-primary: #1a1a1a;
+      --text-secondary: rgba(26,26,26,0.45);
+      --accent: #7c3fc0;
+      --accent-dim: rgba(124,63,192,0.1);
+      --accent-btn-text: #f5f2fc;
+      --liked: #db2777;
+      --card-bg: rgba(0,0,0,0.025);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: 'DM Sans', sans-serif;
+      min-height: 100vh;
+      transition: background 0.4s, color 0.4s;
+    }
+
+    /* floaters */
+    .floaters {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .floater {
+      position: absolute;
+      font-size: 1.5rem;
+      animation: floatUp linear infinite;
+      opacity: 0;
+      user-select: none;
+    }
+    @keyframes floatUp {
+      0%   { transform: translateY(110vh) rotate(0deg);   opacity: 0; }
+      5%   { opacity: 0.3; }
+      90%  { opacity: 0.2; }
+      100% { transform: translateY(-15vh) rotate(360deg); opacity: 0; }
+    }
+    .floater:nth-child(1)  { left: 5%;  animation-duration: 16s; animation-delay: 0s;  }
+    .floater:nth-child(2)  { left: 15%; animation-duration: 20s; animation-delay: 3s;  }
+    .floater:nth-child(3)  { left: 28%; animation-duration: 14s; animation-delay: 6s;  }
+    .floater:nth-child(4)  { left: 42%; animation-duration: 18s; animation-delay: 1s;  }
+    .floater:nth-child(5)  { left: 57%; animation-duration: 22s; animation-delay: 8s;  }
+    .floater:nth-child(6)  { left: 70%; animation-duration: 15s; animation-delay: 4s;  }
+    .floater:nth-child(7)  { left: 82%; animation-duration: 19s; animation-delay: 10s; }
+    .floater:nth-child(8)  { left: 92%; animation-duration: 13s; animation-delay: 7s;  }
+
+    /* nav */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.2rem 2rem;
+      background: rgba(8,8,8,0.7);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      transition: background 0.4s;
+    }
+
+    [data-theme="light"] nav {
+      background: rgba(245,242,252,0.75);
+    }
+
+    .logo {
+      font-family: 'Fraunces', serif;
+      font-weight: 300;
+      font-size: 1.4rem;
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .greeting {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      font-weight: 300;
+    }
+
+    .greeting span {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .theme-toggle {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      width: 38px; height: 38px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      font-size: 1rem;
+      transition: background 0.2s, transform 0.2s;
+    }
+    .theme-toggle:hover {
+      background: var(--surface-hover);
+      transform: rotate(20deg);
+    }
+
+    /* main */
+    main {
+      position: relative;
+      z-index: 1;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 5rem;
+    }
+
+    /* section headline */
+    .section-headline {
+      font-family: 'Fraunces', serif;
+      font-weight: 300;
+      font-style: italic;
+      font-size: 2rem;
+      color: var(--text-primary);
+      margin-bottom: 0.4rem;
+      line-height: 1.2;
+    }
+
+    .section-sub {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      margin-bottom: 2rem;
+      font-weight: 300;
+    }
+
+    /* strain feed */
+    .strain-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      margin-bottom: 4rem;
+    }
+
+    .strain-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1.1rem 1.6rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      transition: background 0.2s, border-color 0.2s, transform 0.15s;
+      cursor: default;
+    }
+
+    .strain-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-focus);
+      transform: translateY(-1px);
+    }
+
+    .strain-left {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .strain-name {
+      font-size: 1rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .strain-badges {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-shrink: 0;
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 0.28rem 0.75rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+
+    .badge.thc {
+      color: var(--accent);
+      border-color: var(--border-focus);
+      background: var(--accent-dim);
+    }
+
+    .like-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      width: 36px; height: 36px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: background 0.2s, border-color 0.2s, transform 0.15s;
+      flex-shrink: 0;
+      color: var(--text-secondary);
+    }
+
+    .like-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-focus);
+    }
+
+    .like-btn.liked {
+      background: rgba(244,114,182,0.12);
+      border-color: rgba(244,114,182,0.35);
+    }
+
+    .like-btn:active { transform: scale(0.9); }
+
+    /* stores section */
+    .stores-section { }
+
+    .map-wrapper {
+      margin-top: 1.5rem;
+      border-radius: 28px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      height: 420px;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .leaflet-container {
+      background: #111 !important;
+      font-family: 'DM Sans', sans-serif !important;
+    }
+
+    /* store feed */
+    .store-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 1.5rem;
+      margin-bottom: 3rem;
+    }
+
+    .store-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 16px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .store-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-focus);
+    }
+
+    .store-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--accent-dim);
+      border: 1px solid var(--border-focus);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .store-info { flex: 1; min-width: 0; }
+
+    .store-name {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      margin-bottom: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .store-tags {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tag {
+      font-size: 0.7rem;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .tag-purple {
+      background: var(--accent-dim);
+      color: var(--accent);
+      border: 1px solid var(--border-focus);
+    }
+
+    .tag-green {
+      background: rgba(100,200,100,0.1);
+      color: #7ecb7e;
+      border: 1px solid rgba(100,200,100,0.25);
+    }
+
+    .tag-gray {
+      background: var(--surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+    }
+
+    .shop-btn {
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: var(--accent-dim);
+      color: var(--accent);
+      border: 1px solid var(--border-focus);
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+      transition: background 0.2s;
+    }
+
+    .shop-btn:hover { background: rgba(212,184,245,0.2); }
+  </style>
 </head>
-    <body>
-        <h1>Welcome!</h1>
-        </body
+<body>
+
+  <div class="floaters" aria-hidden="true">
+    <span class="floater">🌿</span>
+    <span class="floater">💫</span>
+    <span class="floater">✨</span>
+    <span class="floater">🍃</span>
+    <span class="floater">😌</span>
+    <span class="floater">🌙</span>
+    <span class="floater">💨</span>
+    <span class="floater">🔮</span>
+  </div>
+
+  <nav>
+    <a href="/" class="logo">k.k</a>
+    <div class="nav-right">
+      <p class="greeting">Hey, <span>{{ request.form.get('name') or 'friend' }}</span></p>
+      <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">🌙</button>
+    </div>
+  </nav>
+
+  <main>
+
+    <!-- strain feed -->
+    <h1 class="section-headline">"These are the best for that…"</h1>
+    <p class="section-sub">Based on your desired feeling</p>
+
+    <div class="strain-feed">
+
+      <div class="strain-card" data-feeling="euphoric">
+        <div class="strain-left">
+          <span class="strain-name">Gelato</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Hybrid</span>
+          <span class="badge thc">THC 20%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+      <div class="strain-card" data-feeling="energetic">
+        <div class="strain-left">
+          <span class="strain-name">Sour Diesel</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Sativa</span>
+          <span class="badge thc">THC 22%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+      <div class="strain-card" data-feeling="euphoric">
+        <div class="strain-left">
+          <span class="strain-name">White Runtz</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Hybrid</span>
+          <span class="badge thc">THC 22%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+      <div class="strain-card" data-feeling="creative">
+        <div class="strain-left">
+          <span class="strain-name">Blue Dream</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Sativa</span>
+          <span class="badge thc">THC 21%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+      <div class="strain-card" data-feeling="euphoric">
+        <div class="strain-left">
+          <span class="strain-name">Mimosa</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Hybrid</span>
+          <span class="badge thc">THC 23%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+      <div class="strain-card" data-feeling="energetic">
+        <div class="strain-left">
+          <span class="strain-name">Tangie</span>
+        </div>
+        <div class="strain-badges">
+          <span class="badge">Sativa</span>
+          <span class="badge thc">THC 19%</span>
+        </div>
+        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
+      </div>
+
+    </div>
+
+    <!-- stores section -->
+    <div class="stores-section">
+      <h2 class="section-headline">"Stores near you"</h2>
+      <p class="section-sub">Dispensaries in your area</p>
+      <div class="map-wrapper">
+      <div id="map" style="position: absolute; top: 0, bottom: 0, width: 100%;"></div>
+      <script>
+  // creates the map, passing your access token to associate it with your Mapbox account, and setting the container, initial center, and zoom level
+  const map = new mapboxgl.Map({
+      accessToken: 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q',
+      container: 'map', // container ID
+      center: [-71.06776, 42.35816], // starting position [lng, lat]. Note that lat must be set between -90 and 90
+      zoom: 9 // starting zoom
+  });
+</script>
+
+  </main>
+
+  <script>
+    const themeBtn = document.getElementById('themeBtn');
+    const html = document.documentElement;
+
+    themeBtn.addEventListener('click', () => {
+      const isDark = html.getAttribute('data-theme') === 'dark';
+      html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      themeBtn.textContent = isDark ? '☀️' : '🌙';
+    });
+
+    function toggleLike(btn) {
+      const liked = btn.classList.toggle('liked');
+      btn.textContent = liked ? '💜' : '🤍';
+    }
+
+    // Filter strains by desired feeling when rendered after register POST
+    const DESIRED = "{{ request.form.get('desired_state', '') }}";
+    if (DESIRED) {
+      document.querySelectorAll('.strain-card').forEach(card => {
+        if (card.dataset.feeling !== DESIRED) card.style.display = 'none';
+      });
+      const sub = document.querySelector('.section-sub');
+      if (sub) sub.textContent = `Based on your desired feeling: ${DESIRED}`;
+    }
+  </script>
+</body>
+</html>
