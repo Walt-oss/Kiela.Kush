@@ -24,15 +24,17 @@ class Users(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column("name", db.String)
     email = db.Column("email", db.String)
-    location = db.Column("location", db.String)
+    latitude = db.Column("latitude", db.String)
+    longitude = db.Column('longitude', db.String)
     password = db.Column("password", db.String)
     date_added = db.Column(db.DateTime)
     desired_feeling = db.Column("desired_feeling", db.String)
 
-    def __init__(self, name, email, location, password, desired_feeling):
+    def __init__(self, name, email, location, password, desired_feeling, latitude, longitude):
         self.name = name
         self.email = email
-        self.location = location
+        self.latitude = latitude
+        self.longitude = longitude
         self.password = password  
         self.desired_feeling = desired_feeling 
         self.date_added = datetime.now()
@@ -54,13 +56,6 @@ class Strain_Data(db.Model):
          self.subspecies = subspecies
          self.THC_Level = THC_Level 
          
-#Online store database
-
-class Store_Data(db.Model):
-    __tablename__ = "Store_Data"
-    
-    Store_name = db.Column("Store Name", db.String, primary_key=True)
-    Store_location = db.Column("Location", db.String)
 
     
         
@@ -88,11 +83,12 @@ def register():
         data     = request.form 
         name     = data.get('name')
         email    = data.get('email')
-        location = data.get('location')
+        latitude = data.get('latitude')
+        longitude = data.get('longitude')
         password = data.get('password')
         desired_feeling = data.get('desired_state')
-        if name and email and location and password and desired_feeling:
-            new_user = Users(name, email, location, password, desired_feeling)
+        if name and email and password and desired_feeling and latitude and longitude:
+            new_user = Users(name, email, password, desired_feeling)
             db.session.add(new_user)
             db.session.commit()
         return render_template('Home.html')

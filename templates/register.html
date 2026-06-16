@@ -303,11 +303,126 @@
             <option value="sleepy">Aroused</option>
           </select>
         </div>
+        
+        
+        <input type="hidden" id="latitude" name="latitude" />
+        <input type="hidden" id="longitude" name="longitude" />
 
-        <div class="form-group">
-          <label for="location">Location</label>
-          <input type="text" id="location" name="location" placeholder="City or region" required />
-        </div>
+        <script>
+          // When the user submits the signup form, request geolocation permission.
+          // If provided, attach coords to hidden inputs before sending the form.
+          (function() {
+            const form = document.querySelector('form[action="/register"]');
+            const latInput = document.getElementById('latitude');
+            const lonInput = document.getElementById('longitude');
+
+            async function submitWithLocation() {
+              if (!navigator.geolocation) {
+                form.submit();
+                return;
+              }
+
+              // Ask for position; on success set hidden fields and submit.
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  latInput.value = pos.coords.latitude;
+                  lonInput.value = pos.coords.longitude;
+                  // notify other scripts that location is available
+                  document.dispatchEvent(new CustomEvent('locationObtained', { detail: { latitude: pos.coords.latitude, longitude: pos.coords.longitude } }));
+                  form.submit();
+                },
+                (err) => {
+                  // If user denies or there's an error, submit without coords.
+                  form.submit();
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+              );
+            }
+
+            form.addEventListener('submit', function (e) {
+              // Prevent immediate submission so we can request location first.
+              e.preventDefault();
+              submitWithLocation();
+            });
+          })();
+        </script>
+
+        <script>
+          // Connect to Mapbox Category Search to find nearby cannabis dispensaries.
+          (function () {
+            const token = 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q'
+            const resultsContainerId = 'dispensary-results';
+
+            function ensureResultsContainer() {
+              let el = document.getElementById(resultsContainerId);
+              if (!el) {
+                el = document.createElement('div');
+                el.id = resultsContainerId;
+                el.style.marginTop = '1rem';
+                el.style.fontSize = '0.9rem';
+                el.style.color = 'var(--text-secondary)';
+                const card = document.querySelector('.card');
+                if (card) card.insertBefore(el, card.querySelector('.signin-link'));
+              }
+              return el;
+            }
+
+            async function fetchCategoryDispensaries(lat, lng, limit = 10) {
+              if (!token || token === 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q') {
+                console.warn('Mapbox token missing — set `token` to a valid access token.');
+                return null;
+              }
+
+              const proximity = `${lng},${lat}`; // Mapbox expects lon,lat
+              const url = `https://api.mapbox.com/search/searchbox/v1/category/cannabis_dispensary?access_token=${encodeURIComponent(token)}&proximity=${encodeURIComponent(proximity)}&limit=${encodeURIComponent(limit)}`;
+
+              try {
+                const resp = await fetch(url);
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const json = await resp.json();
+                return json;
+              } catch (err) {
+                console.error('Mapbox fetch error', err);
+                return null;
+              }
+            }
+
+            function renderResults(data) {
+              const container = ensureResultsContainer();
+              container.innerHTML = '';
+              if (!data || !data.features || data.features.length === 0) {
+                container.textContent = 'No nearby dispensaries found.';
+                return;
+              }
+
+              const list = document.createElement('ul');
+              list.style.listStyle = 'none';
+              list.style.padding = '0';
+              data.features.forEach((f) => {
+                const li = document.createElement('li');
+                li.style.padding = '0.35rem 0';
+                li.textContent = f.text || (f.properties && f.properties.name) || 'Unnamed place';
+                list.appendChild(li);
+              });
+              container.appendChild(list);
+            }
+
+            // Listen for locationObtained dispatched earlier when the form requests geolocation
+            document.addEventListener('locationObtained', async (e) => {
+              const { latitude, longitude } = e.detail || {};
+              if (!latitude || !longitude) return;
+              const data = await fetchCategoryDispensaries(latitude, longitude, 10);
+              renderResults(data);
+            });
+
+            // If hidden inputs already populated (e.g., page reload), fetch immediately
+            const latInput = document.getElementById('latitude');
+            const lonInput = document.getElementById('longitude');
+            if (latInput && lonInput && latInput.value && lonInput.value) {
+              fetchCategoryDispensaries(latInput.value, lonInput.value, 10).then(renderResults);
+            }
+          })();
+        </script>
 
         <div class="form-group">
           <label for="password">Password</label>
