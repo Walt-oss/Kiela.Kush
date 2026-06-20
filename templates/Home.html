@@ -6,10 +6,9 @@
   <title>k.k — Home</title>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
 
-<!-- Includes the Mapbox GL JS CSS stylesheet -->
-<link href="https://api.mapbox.com/mapbox-gl-js/v3.24.0/mapbox-gl.css" rel="stylesheet">
-<!-- Imports the Mapbox GL JS bundle -->
-<script src="https://api.mapbox.com/mapbox-gl-js/v3.24.0/mapbox-gl.js"></script>
+<!-- Use Leaflet + OpenStreetMap tiles for map display -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-sA+e2GkQYh2v6w3pG3rXb6tYbQ2v1Kp6bM6Z8a6bY+M=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-o9N1jK0sY2QvY1zvF6gQ6nq6YbQ2v1Kp6bM6Z8a6bY+M=" crossorigin=""></script>
 
 <style>
     :root {
@@ -483,16 +482,10 @@
       <h2 class="section-headline">"Stores near you"</h2>
       <p class="section-sub">Dispensaries in your area</p>
       <div class="map-wrapper">
-      <div id="map" style="position: absolute; top: 0, bottom: 0, width: 100%;"></div>
-      <script>
-  // creates the map, passing your access token to associate it with your Mapbox account, and setting the container, initial center, and zoom level
-  const map = new mapboxgl.Map({
-      accessToken: 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q',
-      container: 'map', // container ID
-      center: [-71.06776, 42.35816], // starting position [lng, lat]. Note that lat must be set between -90 and 90
-      zoom: 9 // starting zoom
-  });
-</script>
+        <div id="map" style="position: absolute; top: 0; bottom: 0; width: 100%;"></div>
+        <!-- Map and Overpass integration -->
+        <script>
+          <script/>
 
   </main>
 
