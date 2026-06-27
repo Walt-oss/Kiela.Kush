@@ -322,7 +322,7 @@
                 return;
               }
 
-              // Ask for position; on success set hidden fields and then await Mapbox fetch
+              // Ask for position; on success set hidden fields and then await Overpass API fetch
               navigator.geolocation.getCurrentPosition(
                 (pos) => {
                   latInput.value = pos.coords.latitude;

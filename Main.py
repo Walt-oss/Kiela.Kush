@@ -6,6 +6,9 @@ from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 from sqlalchemy import select
 
+
+
+
 app = Flask(__name__)
 
 #User Data (Objects)
@@ -94,6 +97,9 @@ def register():
         return render_template('Home.html')
     else:
         return render_template('register.html', error="All fields required")
+    
+#Display Map
+
 
 if __name__ == '__main__':
     app.run(debug=True)
