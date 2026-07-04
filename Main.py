@@ -74,9 +74,6 @@ def index():
 #View funct for the home/results page
 @app.route('/home')
 def home():  
-    
-    db.session.execute(db.select(Store_Data))
-    # <-- url_for uses this function name
     return render_template('Home.html')
 
 #User form submission handling & rendering recommendations
