@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 from sqlalchemy import select
+from overpassify import overpassify
 
 
 
@@ -95,8 +96,22 @@ def register():
     else:
         return render_template('register.html', error="All fields required")
     
-#Display Map
-
+#Display Map Route + Overpass API
+@app.route('/home', method=['GET', 'POST'])
+def reload_results_with_map():
+    if request == "POST":
+        data = request.form
+        latitude = data.get('latitude')
+        longitude = data.get('longitude')
+        #fetch command
+        if latitude and longitude():
+        
+         dispensaries = fetch_dispensaries(float(latitude), (float(longitude)))
+         
+        else: 
+            dispensaries[""]
+            
+    query = fetch_dispensaries = node["shop"="cannabis"](around:8000, lat, lon);
 
 if __name__ == '__main__':
     app.run(debug=True)
