@@ -322,53 +322,9 @@
                 return;
               }
 
-              // Ask for position; on success set hidden fields and then await Overpass API fetch
-              navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                  latInput.value = pos.coords.latitude;
-                  lonInput.value = pos.coords.longitude;
-                  // notify other scripts that location is available
-                  document.dispatchEvent(new CustomEvent('locationObtained', { detail: { latitude: pos.coords.latitude, longitude: pos.coords.longitude } }));
+             
 
-                  // Wait for dispensary fetch (with timeout) before submitting so results can render
-                  (async () => {
-                    const submitBtn = document.querySelector('.btn');
-                    const originalText = submitBtn ? submitBtn.textContent : null;
-                    if (submitBtn) {
-                      submitBtn.disabled = true;
-                      submitBtn.textContent = 'Finding nearby dispensaries…';
-                    }
-
-                    try {
-                      if (window.fetchCategoryDispensaries) {
-                        const fetchPromise = window.fetchCategoryDispensaries(pos.coords.latitude, pos.coords.longitude, 10);
-                        const data = await Promise.race([
-                          fetchPromise,
-                          new Promise((_, rej) => setTimeout(() => rej(new Error('dispensary-fetch-timeout')), 8000))
-                        ]);
-                        if (window.renderDispensaries) window.renderDispensaries(data);
-                      }
-                    } catch (err) {
-                      // ignore errors/timeouts and continue with submission
-                      console.warn('Dispensary lookup failed or timed out', err);
-                    } finally {
-                      if (submitBtn) {
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = originalText || 'Create account';
-                      }
-                      form.submit();
-                    }
-                  })();
-                },
-                (err) => {
-                  // If user denies or there's an error, submit without coords.
-                  form.submit();
-                },
-                { enableHighAccuracy: true, timeout: 10000 }
-              );
-            }
-
-            form.addEventListener('submit', function (e) {
+                
               // Prevent immediate submission so we can request location first.
               e.preventDefault();
               submitWithLocation();

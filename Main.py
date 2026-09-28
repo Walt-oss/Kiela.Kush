@@ -1,117 +1,117 @@
-from flask import Flask, render_template, request, redirect, url_for
-from sqlalchemy import create_engine, Integer, String, ForeignKey, Column
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Session
+import json
+import urllib.parse
+import urllib.request
+
+from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
-from sqlalchemy import select
-from overpassify import overpassify
-
-
 
 
 app = Flask(__name__)
 
-#User Data (Objects)
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///mydb.db"
+app.config["SECRET_KEY"] = "my super secret database"
 
-#Database config
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///mydb.db'
-app.config['SECRET_KEY'] = "my super secret database"
-
-#Initialize database [user-data]
+# Initialize database
 db = SQLAlchemy(app)
 
 
 class Users(db.Model):
-    __tablename__= "User-Data"
-    
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column("name", db.String)
-    email = db.Column("email", db.String)
-    latitude = db.Column("latitude", db.String)
-    longitude = db.Column('longitude', db.String)
-    password = db.Column("password", db.String)
-    date_added = db.Column(db.DateTime)
-    desired_feeling = db.Column("desired_feeling", db.String)
+    __tablename__ = "User-Data"
 
-    def __init__(self, name, email, location, password, desired_feeling, latitude, longitude):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column("name", db.String(120))
+    email = db.Column("email", db.String(200))
+    latitude = db.Column("latitude", db.String(50))
+    longitude = db.Column("longitude", db.String(50))
+    password = db.Column("password", db.String(200))
+    date_added = db.Column(db.DateTime)
+    desired_feeling = db.Column("desired_feeling", db.String(80))
+
+    def __init__(self, name, email, password, desired_feeling, latitude, longitude):
         self.name = name
         self.email = email
+        self.password = password
+        self.desired_feeling = desired_feeling
         self.latitude = latitude
         self.longitude = longitude
-        self.password = password  
-        self.desired_feeling = desired_feeling 
         self.date_added = datetime.now()
-        
-        
-#Strain_Database for querying strains based on user feeling
-    
-class Strain_Data(db.Model):
-     __tablename__ = "Strain_Data"
-     
-     strain_name = db.Column("strain_name", db.String, primary_key=True)
-     desired_feeling = db.Column("desired_feeling", db.String)
-     subspecies = db.Column("subspecies", db.String)
-     THC_Level = db.Column(db.Integer)
-     
-     def __init__(self, strain_name, desired_feeling, subspecies, THC_Level):
-         self.strain_name = strain_name
-         self.desired_feeling = desired_feeling
-         self.subspecies = subspecies
-         self.THC_Level = THC_Level 
-         
 
-    
-        
+
+class Strain_Data(db.Model):
+    __tablename__ = "Strain_Data"
+
+    strain_name = db.Column("strain_name", db.String(120), primary_key=True)
+    desired_feeling = db.Column("desired_feeling", db.String(80))
+    subspecies = db.Column("subspecies", db.String(80))
+    THC_Level = db.Column(db.Integer)
+
+    def __init__(self, strain_name, desired_feeling, subspecies, THC_Level):
+        self.strain_name = strain_name
+        self.desired_feeling = desired_feeling
+        self.subspecies = subspecies
+        self.THC_Level = THC_Level
+
+
 with app.app_context():
     db.create_all()
 
-#View funct for the register page
-@app.route('/', methods=['GET','POST'])
+#Write Data to Mapbox Server
+#@app.route("/home", method = ["GET"], ["POST"])
+#{
+#"user_lat":[
+#    {"":""}
+#]
+#"user_long": [
+#    {"":""}
+#]
+#[""]
+#}
+
+@app.route("/", methods=["GET"])
 def index():
-   if request.method == 'GET':
-       return render_template('register.html') 
+    return render_template("register.html")
 
-#View funct for the home/results page
-@app.route('/home')
-def home():  
-    return render_template('Home.html')
 
-#User form submission handling & rendering recommendations
-@app.route('/register', methods=['POST', 'GET'])
+@app.route("/home", methods=["GET"])
+def home():
+    return render_template("Home.html", user=None, dispensaries=[], desired_feeling=None)
+
+
+@app.route("/register", methods=["GET", "POST"])
 def register():
-    if request.method == 'POST':
-        data     = request.form 
-        name     = data.get('name')
-        email    = data.get('email')
-        latitude = data.get('latitude')
-        longitude = data.get('longitude')
-        password = data.get('password')
-        desired_feeling = data.get('desired_state')
-        if name and email and password and desired_feeling and latitude and longitude:
-            new_user = Users(name, email, password, desired_feeling)
-            db.session.add(new_user)
-            db.session.commit()
-        return render_template('Home.html')
-    else:
-        return render_template('register.html', error="All fields required")
-    
-#Display Map Route + Overpass API
-@app.route('/home', method=['GET', 'POST'])
-def reload_results_with_map():
-    if request == "POST":
+    if request.method == "POST":
         data = request.form
-        latitude = data.get('latitude')
-        longitude = data.get('longitude')
-        #fetch command
-        if latitude and longitude():
-        
-         dispensaries = fetch_dispensaries(float(latitude), (float(longitude)))
-         
-        else: 
-            dispensaries[""]
-            
-    query = fetch_dispensaries = node["shop"="cannabis"](around:8000, lat, lon);
+        name = data.get("name", "").strip()
+        email = data.get("email", "").strip()
+        password = data.get("password", "").strip()
+        desired_feeling = data.get("desired_feeling", "").strip()
+        latitude = data.get("latitude", "").strip()
+        longitude = data.get("longitude", "").strip()
 
-if __name__ == '__main__':
+        if not (name and email and password and desired_feeling):
+            return render_template("register.html", error="All fields required")
+
+        user = Users(name, email, password, desired_feeling, latitude or None, longitude or None)
+        db.session.add(user)
+        db.session.commit()
+
+        dispensaries = []
+        if latitude and longitude:
+            try:
+                dispensaries = fetch_dispensaries(float(latitude), float(longitude))
+            except Exception:
+                app.logger.exception("Failed to fetch nearby dispensaries")
+
+        return render_template(
+            "Home.html",
+            user=user,
+            dispensaries=dispensaries,
+            desired_feeling=desired_feeling,
+        )
+
+    return render_template("register.html", error="All fields required")
+
+
+if __name__ == "__main__":
     app.run(debug=True)

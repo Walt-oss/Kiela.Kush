@@ -381,6 +381,10 @@
   </style>
 </head>
 <body>
+  <!-- Includes the Mapbox GL JS CSS stylesheet -->
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.30.0/mapbox-gl.css" rel="stylesheet">
+<!-- Imports the Mapbox GL JS bundle -->
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.30.0/mapbox-gl.js"></script>
 
   <div class="floaters" aria-hidden="true">
     <span class="floater">🌿</span>
@@ -396,7 +400,7 @@
   <nav>
     <a href="/" class="logo">k.k</a>
     <div class="nav-right">
-      <p class="greeting">Hey, <span>{{ request.form.get('name') or 'friend' }}</span></p>
+      <p class="greeting">Hey, <span>{{ user.name if user else 'friend' }}</span></p>
       <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">🌙</button>
     </div>
   </nav>
@@ -406,6 +410,40 @@
     <!-- strain feed -->
     <h1 class="section-headline">"These are the best for that…"</h1>
     <p class="section-sub">Based on your desired feeling</p>
+
+    {% if dispensaries %}
+    <div class="stores-section">
+      <h2 class="section-sub" style="margin-bottom: 0.75rem;">Nearby dispensaries</h2>
+     <div id="map" style="position: absolute; top: 0; bottom: 0; width: 100%;"></div>
+     <script>
+  // creates the map, passing your access token to associate it with your Mapbox account, and setting the container, initial center, and zoom level
+  const map = new mapboxgl.Map({
+      accessToken: 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q',
+      container: 'map', // container ID
+      center: [-71.06776, 42.35816], // starting position [lng, lat]. Note that lat must be set between -90 and 90
+      zoom: 9 // starting zoom
+  });
+</script>
+      </div>
+      <div class="store-feed">
+        {% for place in dispensaries %}
+        <div class="store-card">
+          <div class="store-avatar">🌿</div>
+          <div class="store-info">
+            <div class="store-name">{{ place.tags.name or 'Dispensary' }}</div>
+            <div class="store-tags">
+              <span class="tag tag-purple">{{ place.tags.shop|default('cannabis') }}</span>
+              {% if place.tags.get('addr:city') %}
+              <span class="tag tag-green">{{ place.tags['addr:city'] }}</span>
+              {% endif %}
+            </div>
+          </div>
+          <a class="shop-btn" href="https://www.google.com/maps/search/?api=1&query={{ place.lat }},{{ place.lon }}" target="_blank" rel="noopener">Open map</a>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
 
     <div class="strain-feed">
 
@@ -492,8 +530,7 @@
       btn.textContent = liked ? '💜' : '🤍';
     }
 
-    // Filter strains by desired feeling when rendered after register POST
-    const DESIRED = "{{ request.form.get('desired_state', '') }}";
+    const DESIRED = "{{ desired_feeling or '' }}";
     if (DESIRED) {
       document.querySelectorAll('.strain-card').forEach(card => {
         if (card.dataset.feeling !== DESIRED) card.style.display = 'none';
