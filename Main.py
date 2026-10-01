@@ -56,17 +56,6 @@ class Strain_Data(db.Model):
 with app.app_context():
     db.create_all()
 
-#Write Data to Mapbox Server
-#@app.route("/home", method = ["GET"], ["POST"])
-#{
-#"user_lat":[
-#    {"":""}
-#]
-#"user_long": [
-#    {"":""}
-#]
-#[""]
-#}
 
 @app.route("/", methods=["GET"])
 def index():
@@ -103,6 +92,12 @@ def register():
             except Exception:
                 app.logger.exception("Failed to fetch nearby dispensaries")
 
+        # ─── JINJA2 → MAPBOX HANDOFF ────────────────────────────────────────────
+        # user.latitude and user.longitude are passed here to Home.html.
+        # Jinja2 injects them into the JavaScript as USER_LAT and USER_LNG,
+        # which Mapbox GL JS uses to center the map and query nearby dispensaries.
+        # See: Home.html → const USER_LNG / const USER_LAT
+        # ────────────────────────────────────────────────────────────────────────
         return render_template(
             "Home.html",
             user=user,

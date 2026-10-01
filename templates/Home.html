@@ -5,12 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>k.k — Home</title>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.css" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-<!-- Use Leaflet + OpenStreetMap tiles for map display -->
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-sA+e2GkQYh2v6w3pG3rXb6tYbQ2v1Kp6bM6Z8a6bY+M=" crossorigin=""/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-o9N1jK0sY2QvY1zvF6gQ6nq6YbQ2v1Kp6bM6Z8a6bY+M=" crossorigin=""></script>
-
-<style>
     :root {
       --bg: #080808;
       --surface: rgba(255,255,255,0.04);
@@ -381,10 +379,6 @@
   </style>
 </head>
 <body>
-  <!-- Includes the Mapbox GL JS CSS stylesheet -->
-<link href="https://api.mapbox.com/mapbox-gl-js/v3.30.0/mapbox-gl.css" rel="stylesheet">
-<!-- Imports the Mapbox GL JS bundle -->
-<script src="https://api.mapbox.com/mapbox-gl-js/v3.30.0/mapbox-gl.js"></script>
 
   <div class="floaters" aria-hidden="true">
     <span class="floater">🌿</span>
@@ -400,7 +394,7 @@
   <nav>
     <a href="/" class="logo">k.k</a>
     <div class="nav-right">
-      <p class="greeting">Hey, <span>{{ user.name if user else 'friend' }}</span></p>
+      <p class="greeting">Hey, <span>{{ request.form.get('name') or 'friend' }}</span></p>
       <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">🌙</button>
     </div>
   </nav>
@@ -410,40 +404,6 @@
     <!-- strain feed -->
     <h1 class="section-headline">"These are the best for that…"</h1>
     <p class="section-sub">Based on your desired feeling</p>
-
-    {% if dispensaries %}
-    <div class="stores-section">
-      <h2 class="section-sub" style="margin-bottom: 0.75rem;">Nearby dispensaries</h2>
-     <div id="map" style="position: absolute; top: 0; bottom: 0; width: 100%;"></div>
-     <script>
-  // creates the map, passing your access token to associate it with your Mapbox account, and setting the container, initial center, and zoom level
-  const map = new mapboxgl.Map({
-      accessToken: 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q',
-      container: 'map', // container ID
-      center: [-71.06776, 42.35816], // starting position [lng, lat]. Note that lat must be set between -90 and 90
-      zoom: 9 // starting zoom
-  });
-</script>
-      </div>
-      <div class="store-feed">
-        {% for place in dispensaries %}
-        <div class="store-card">
-          <div class="store-avatar">🌿</div>
-          <div class="store-info">
-            <div class="store-name">{{ place.tags.name or 'Dispensary' }}</div>
-            <div class="store-tags">
-              <span class="tag tag-purple">{{ place.tags.shop|default('cannabis') }}</span>
-              {% if place.tags.get('addr:city') %}
-              <span class="tag tag-green">{{ place.tags['addr:city'] }}</span>
-              {% endif %}
-            </div>
-          </div>
-          <a class="shop-btn" href="https://www.google.com/maps/search/?api=1&query={{ place.lat }},{{ place.lon }}" target="_blank" rel="noopener">Open map</a>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %}
 
     <div class="strain-feed">
 
@@ -512,9 +472,54 @@
         </div>
         <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
       </div>
-      
-   </main>
 
+    </div>
+
+    <!-- stores section -->
+    <div class="stores-section">
+      <h2 class="section-headline">"Stores near you"</h2>
+      <p class="section-sub">Dispensaries in your area</p>
+      <div class="map-wrapper">
+        <div id="map"></div>
+      </div>
+    </div>
+
+    <!-- online stores feed -->
+    {% if stores and stores|length > 0 %}
+    <div style="margin-top: 3rem;">
+      <h2 class="section-headline">"Order online"</h2>
+      <p class="section-sub">24-hour delivery available</p>
+
+      <div class="store-feed">
+        {% for store in stores %}
+        <div class="store-card">
+
+          <div class="store-avatar">
+            {{ store.name[:2]|upper }}
+          </div>
+
+          <div class="store-info">
+            <p class="store-name">{{ store.name }}</p>
+            <div class="store-tags">
+              <span class="tag tag-green">Open now</span>
+              <span class="tag tag-purple">24hr delivery</span>
+              {% if store.distance %}
+                <span class="tag tag-gray">{{ store.distance }} mi</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <a href="/outbound?store={{ store.id }}" class="shop-btn" target="_blank">Shop now</a>
+
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+  </main>
+
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
   <script>
     const themeBtn = document.getElementById('themeBtn');
     const html = document.documentElement;
@@ -530,7 +535,85 @@
       btn.textContent = liked ? '💜' : '🤍';
     }
 
-    const DESIRED = "{{ desired_feeling or '' }}";
+    // ─── MAPBOX CONFIGURATION ───────────────────────────────────────────────────
+    // Replace this with your real Mapbox public token from mapbox.com/account
+    // Before going live, move this to an environment variable passed via Jinja2
+    const MAPBOX_TOKEN = 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q';
+
+    // Pull the user's coordinates from Flask/Jinja2 (set after registration)
+    // Falls back to Johannesburg if no user is logged in
+    const USER_LNG = {{ user.longitude if user and user.longitude else 28.0473 }};
+    const USER_LAT = {{ user.latitude if user and user.latitude else -26.2041 }};
+
+    // ─── INITIALISE THE MAP ─────────────────────────────────────────────────────
+    mapboxgl.accessToken = MAPBOX_TOKEN;
+
+    const map = new mapboxgl.Map({
+      container: 'map',                        // the <div id="map"> in your HTML
+      style: 'mapbox://styles/mapbox/dark-v11', // Mapbox's dark theme — closest to your purple aesthetic
+      center: [USER_LNG, USER_LAT],             // Mapbox takes [longitude, latitude] — note the order
+      zoom: 13
+    });
+
+    // Add zoom controls to the bottom right
+    map.addControl(new mapboxgl.NavigationControl(), 'bottom-right');
+
+    // ─── FETCH NEARBY DISPENSARIES ──────────────────────────────────────────────
+    function loadNearbyDispensaries(lng, lat) {
+      // Mapbox Category Search endpoint — searches for cannabis dispensaries nearby
+      // proximity takes longitude FIRST, then latitude (opposite of what you might expect)
+      const url = `https://api.mapbox.com/search/searchbox/v1/category/cannabis_dispensary`
+        + `?access_token=${MAPBOX_TOKEN}`
+        + `&proximity=${lng},${lat}`
+        + `&limit=10`
+        + `&language=en`;
+
+      fetch(url)
+        .then(res => res.json())
+        .then(data => {
+          if (!data.features || data.features.length === 0) {
+            console.log('No nearby dispensaries found for this location.');
+            return;
+          }
+
+          // Loop through each dispensary result and add a marker to the map
+          data.features.forEach(place => {
+            const name = place.properties.name || 'Dispensary';
+            const [placeLng, placeLat] = place.geometry.coordinates;
+
+            // Custom pill-shaped marker styled to match k.k's theme
+            const markerEl = document.createElement('div');
+            markerEl.style.cssText = `
+              background: #d4b8f5;
+              color: #1a0a2e;
+              border-radius: 999px;
+              padding: 4px 12px;
+              font-family: 'DM Sans', sans-serif;
+              font-size: 11px;
+              font-weight: 500;
+              white-space: nowrap;
+              box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+              cursor: pointer;
+            `;
+            markerEl.textContent = name;
+
+            // Add the marker to the map at the dispensary's coordinates
+            new mapboxgl.Marker({ element: markerEl })
+              .setLngLat([placeLng, placeLat])
+              .setPopup(new mapboxgl.Popup({ offset: 25 }).setText(name))
+              .addTo(map);
+          });
+        })
+        .catch(err => console.error('Mapbox Category Search failed:', err));
+    }
+
+    // Run once the map has fully loaded
+    map.on('load', function () {
+      loadNearbyDispensaries(USER_LNG, USER_LAT);
+    });
+
+    // Filter strains by desired feeling when rendered after register POST
+    const DESIRED = "{{ request.form.get('desired_state', '') }}";
     if (DESIRED) {
       document.querySelectorAll('.strain-card').forEach(card => {
         if (card.dataset.feeling !== DESIRED) card.style.display = 'none';
