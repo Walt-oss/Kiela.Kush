@@ -1,6 +1,8 @@
 import json
 import urllib.parse
 import urllib.request
+import os
+
 
 from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
@@ -11,6 +13,9 @@ app = Flask(__name__)
 
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///mydb.db"
 app.config["SECRET_KEY"] = "my super secret database"
+
+#Loading from .env
+#load_env()
 
 # Initialize database
 db = SQLAlchemy(app)

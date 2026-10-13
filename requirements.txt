@@ -1,0 +1,6 @@
+gunicorn
+Flask
+Python 3.12
+Mapbox
+Flask-SQLAlchemy
+Request 
