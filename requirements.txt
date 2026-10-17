@@ -2,4 +2,4 @@ gunicorn
 Flask
 Mapbox
 Flask-SQLAlchemy
-request 
+requests
