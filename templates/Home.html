@@ -536,9 +536,8 @@
     }
 
     // ─── MAPBOX CONFIGURATION ───────────────────────────────────────────────────
-    // Replace this with your real Mapbox public token from mapbox.com/account
-    // Before going live, move this to an environment variable passed via Jinja2
-    const MAPBOX_TOKEN = 'pk.eyJ1Ijoid2FsdDEwMDIiLCJhIjoiY21oNjdlZXQ2MGV0MzJrczQyajh5MjR1MSJ9.cw8obudWvWEiVLaYdpYB4Q';
+    // Token is injected from Flask via Render environment variables.
+    const MAPBOX_TOKEN = {{ MAPBOX_ACCESS_TOKEN|tojson }};
 
     // Pull the user's coordinates from Flask/Jinja2 (set after registration)
     // Falls back to Johannesburg if no user is logged in

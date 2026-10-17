@@ -2,7 +2,7 @@ import json
 import urllib.parse
 import urllib.request
 import os
-from dotenv import load_dotenv
+
 from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
@@ -10,13 +10,16 @@ from datetime import datetime
 
 app = Flask(__name__)
 
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///mydb.db"
-app.config["SECRET_KEY"] = "my super secret database"
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///mydb.db")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
+app.config["MAPBOX_ACCESS_TOKEN"] = os.environ.get("MAPBOX_ACCESS_TOKEN", os.environ.get("MAPBOX_TOKEN", ""))
 
 
-load_dotenv()
-DATABASE_URL = os.getenv["DATABASE_URL"]
-Mapbox_Access_Token = os.getenv["Mapbox_Access_Token"]
+@app.context_processor
+def inject_env_vars():
+    return {
+        "MAPBOX_ACCESS_TOKEN": app.config["MAPBOX_ACCESS_TOKEN"],
+    }
 
 
 db = SQLAlchemy(app)
