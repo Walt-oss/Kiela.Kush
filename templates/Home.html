@@ -554,13 +554,7 @@
     }).addTo(map).bindPopup('Your location');
 
     DISPENSARIES.forEach(place => {
-      const marker = L.circle([place.lat, place.lon], {
-        radius: 80,
-        color: '#fff',
-        weight: 2,
-        fillColor: '#e8795b',
-        fillOpacity: 0.7
-      }).addTo(map);
+      const marker = L.marker([place.lat, place.lon]).addTo(map);
       const popup = document.createElement('span');
       popup.textContent = place.name;
       marker.bindPopup(popup);
