@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>k.k — Home</title>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.css" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -519,7 +519,7 @@
 
   </main>
 
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.4.0/mapbox-gl.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script>
     const themeBtn = document.getElementById('themeBtn');
     const html = document.documentElement;
@@ -535,80 +535,29 @@
       btn.textContent = liked ? '💜' : '🤍';
     }
 
-    // ─── MAPBOX CONFIGURATION ───────────────────────────────────────────────────
-    // Token is injected from Flask via Render environment variables.
-    const MAPBOX_TOKEN = {{ MAPBOX_ACCESS_TOKEN|tojson }};
+    const USER_LAT = {{ map_latitude|tojson }};
+    const USER_LNG = {{ map_longitude|tojson }};
+    const DISPENSARIES = {{ dispensaries|tojson }};
 
-    // Pull the user's coordinates from Flask/Jinja2 (set after registration)
-    // Falls back to Johannesburg if no user is logged in
-    const USER_LNG = {{ user.longitude if user and user.longitude else 28.0473 }};
-    const USER_LAT = {{ user.latitude if user and user.latitude else -26.2041 }};
+    const map = L.map('map').setView([USER_LAT, USER_LNG], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    }).addTo(map);
 
-    // ─── INITIALISE THE MAP ─────────────────────────────────────────────────────
-    mapboxgl.accessToken = MAPBOX_TOKEN;
+    L.circleMarker([USER_LAT, USER_LNG], {
+      radius: 7,
+      color: '#fff',
+      weight: 2,
+      fillColor: '#7c3fc0',
+      fillOpacity: 1
+    }).addTo(map).bindPopup('Your location');
 
-    const map = new mapboxgl.Map({
-      container: 'map',                        // the <div id="map"> in your HTML
-      style: 'mapbox://styles/mapbox/dark-v11', // Mapbox's dark theme — closest to your purple aesthetic
-      center: [USER_LNG, USER_LAT],             // Mapbox takes [longitude, latitude] — note the order
-      zoom: 13
-    });
-
-    // Add zoom controls to the bottom right
-    map.addControl(new mapboxgl.NavigationControl(), 'bottom-right');
-
-    // ─── FETCH NEARBY DISPENSARIES ──────────────────────────────────────────────
-    function loadNearbyDispensaries(lng, lat) {
-      // Mapbox Category Search endpoint — searches for cannabis dispensaries nearby
-      // proximity takes longitude FIRST, then latitude (opposite of what you might expect)
-      const url = `https://api.mapbox.com/search/searchbox/v1/category/cannabis_dispensary`
-        + `?access_token=${MAPBOX_TOKEN}`
-        + `&proximity=${lng},${lat}`
-        + `&limit=10`
-        + `&language=en`;
-
-      fetch(url)
-        .then(res => res.json())
-        .then(data => {
-          if (!data.features || data.features.length === 0) {
-            console.log('No nearby dispensaries found for this location.');
-            return;
-          }
-
-          // Loop through each dispensary result and add a marker to the map
-          data.features.forEach(place => {
-            const name = place.properties.name || 'Dispensary';
-            const [placeLng, placeLat] = place.geometry.coordinates;
-
-            // Custom pill-shaped marker styled to match k.k's theme
-            const markerEl = document.createElement('div');
-            markerEl.style.cssText = `
-              background: #d4b8f5;
-              color: #1a0a2e;
-              border-radius: 999px;
-              padding: 4px 12px;
-              font-family: 'DM Sans', sans-serif;
-              font-size: 11px;
-              font-weight: 500;
-              white-space: nowrap;
-              box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-              cursor: pointer;
-            `;
-            markerEl.textContent = name;
-
-            // Add the marker to the map at the dispensary's coordinates
-            new mapboxgl.Marker({ element: markerEl })
-              .setLngLat([placeLng, placeLat])
-              .setPopup(new mapboxgl.Popup({ offset: 25 }).setText(name))
-              .addTo(map);
-          });
-        })
-        .catch(err => console.error('Mapbox Category Search failed:', err));
-    }
-
-    // Run once the map has fully loaded
-    map.on('load', function () {
-      loadNearbyDispensaries(USER_LNG, USER_LAT);
+    DISPENSARIES.forEach(place => {
+      const marker = L.marker([place.lat, place.lon]).addTo(map);
+      const popup = document.createElement('span');
+      popup.textContent = place.name;
+      marker.bindPopup(popup);
     });
 
     // Filter strains by desired feeling when rendered after register POST

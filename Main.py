@@ -1,7 +1,5 @@
-import json
-import urllib.parse
-import urllib.request
 import os
+import requests
 
 from flask import Flask, render_template, request
 from flask_sqlalchemy import SQLAlchemy
@@ -12,14 +10,9 @@ app = Flask(__name__)
 
 app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///mydb.db")
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
-app.config["MAPBOX_ACCESS_TOKEN"] = os.environ.get("MAPBOX_ACCESS_TOKEN", os.environ.get("MAPBOX_TOKEN", ""))
-
-
-@app.context_processor
-def inject_env_vars():
-    return {
-        "MAPBOX_ACCESS_TOKEN": app.config["MAPBOX_ACCESS_TOKEN"],
-    }
+app.config["OVERPASS_URL"] = os.environ.get(
+    "OVERPASS_URL", "https://overpass-api.de/api/interpreter"
+)
 
 
 db = SQLAlchemy(app)
@@ -66,6 +59,45 @@ with app.app_context():
     db.create_all()
 
 
+def fetch_dispensaries(latitude, longitude, radius_m=5000):
+    latitude = float(latitude)
+    longitude = float(longitude)
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ValueError("Coordinates are outside valid latitude/longitude ranges")
+
+    query = f"""
+    [out:json][timeout:25];
+    (
+      node(around:{int(radius_m)},{latitude},{longitude})["shop"="cannabis"];
+      way(around:{int(radius_m)},{latitude},{longitude})["shop"="cannabis"];
+      relation(around:{int(radius_m)},{latitude},{longitude})["shop"="cannabis"];
+    );
+    out center tags;
+    """
+    response = requests.post(
+        app.config["OVERPASS_URL"],
+        data={"data": query},
+        headers={"User-Agent": "KielaKush/1.0"},
+        timeout=30,
+    )
+    response.raise_for_status()
+
+    dispensaries = []
+    for element in response.json().get("elements", []):
+        location = element.get("center", element)
+        if "lat" not in location or "lon" not in location:
+            continue
+
+        tags = element.get("tags", {})
+        dispensaries.append({
+            "name": tags.get("name") or tags.get("brand") or "Cannabis dispensary",
+            "lat": location["lat"],
+            "lon": location["lon"],
+        })
+
+    return dispensaries
+
+
 @app.route("/", methods=["GET"])
 def index():
     return render_template("register.html")
@@ -73,7 +105,14 @@ def index():
 
 @app.route("/home", methods=["GET"])
 def home():
-    return render_template("Home.html", user=None, dispensaries=[], desired_feeling=None)
+    return render_template(
+        "Home.html",
+        user=None,
+        dispensaries=[],
+        desired_feeling=None,
+        map_latitude=-26.2041,
+        map_longitude=28.0473,
+    )
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -90,28 +129,42 @@ def register():
         if not (name and email and password and desired_feeling):
             return render_template("register.html", error="All fields required")
 
-        user = Users(name, email, password, desired_feeling, latitude or None, longitude or None)
+        map_latitude = None
+        map_longitude = None
+        try:
+            if latitude and longitude:
+                map_latitude = float(latitude)
+                map_longitude = float(longitude)
+                if not (-90 <= map_latitude <= 90 and -180 <= map_longitude <= 180):
+                    map_latitude = map_longitude = None
+        except ValueError:
+            map_latitude = map_longitude = None
+
+        user = Users(
+            name,
+            email,
+            password,
+            desired_feeling,
+            str(map_latitude) if map_latitude is not None else None,
+            str(map_longitude) if map_longitude is not None else None,
+        )
         db.session.add(user)
         db.session.commit()
 
         dispensaries = []
-        if latitude and longitude:
+        if map_latitude is not None and map_longitude is not None:
             try:
-                dispensaries = fetch_dispensaries(float(latitude), float(longitude))
+                dispensaries = fetch_dispensaries(map_latitude, map_longitude)
             except Exception:
-                app.logger.exception("Failed to fetch nearby dispensaries")
+                app.logger.exception("Failed to fetch dispensaries from Overpass")
 
-        # ─── JINJA2 → MAPBOX HANDOFF ────────────────────────────────────────────
-        # user.latitude and user.longitude are passed here to Home.html.
-        # Jinja2 injects them into the JavaScript as USER_LAT and USER_LNG,
-        # which Mapbox GL JS uses to center the map and query nearby dispensaries.
-        # See: Home.html → const USER_LNG / const USER_LAT
-        # ────────────────────────────────────────────────────────────────────────
         return render_template(
             "Home.html",
             user=user,
             dispensaries=dispensaries,
             desired_feeling=desired_feeling,
+            map_latitude=map_latitude if map_latitude is not None else -26.2041,
+            map_longitude=map_longitude if map_longitude is not None else 28.0473,
         )
 
     return render_template("register.html", error="All fields required")
