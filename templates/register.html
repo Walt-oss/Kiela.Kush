@@ -166,6 +166,28 @@
       margin-bottom: 1.1rem;
     }
 
+    .location-btn {
+      width: 100%;
+      padding: 0.7rem 1rem;
+      border: 1px solid var(--border-focus);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .location-btn:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+
+    .location-status {
+      margin-top: 0.45rem;
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+    }
+
     label {
       display: block;
       font-size: 0.75rem;
@@ -319,37 +341,69 @@
         <input type="hidden" id="latitude" name="latitude" />
         <input type="hidden" id="longitude" name="longitude" />
 
+        <div class="form-group">
+          <label for="locationBtn">Nearby dispensaries</label>
+          <button type="button" class="location-btn" id="locationBtn">Use my location</button>
+          <p class="location-status" id="locationStatus" role="status" aria-live="polite">Location is optional. You can also continue without it.</p>
+        </div>
+
         <script>
           (function () {
-            const form = document.querySelector('form[action="/register"]');
+            const form = document.querySelector('form');
             const latInput = document.getElementById('latitude');
             const lonInput = document.getElementById('longitude');
+            const locationBtn = document.getElementById('locationBtn');
+            const locationStatus = document.getElementById('locationStatus');
+            let locationRequestPending = false;
+            let submitAfterLocation = false;
 
-            // Intercept the form submission — don't let it send immediately
-            form.addEventListener('submit', function (e) {
-              e.preventDefault();
-
-              // If the browser doesn't support geolocation, submit without coordinates
+            function requestLocation(shouldSubmit) {
+              if (shouldSubmit) submitAfterLocation = true;
+              if (locationRequestPending) return;
               if (!navigator.geolocation) {
-                form.submit();
+                locationStatus.textContent = 'Location is not available in this browser.';
+                if (submitAfterLocation) form.submit();
+                submitAfterLocation = false;
                 return;
               }
 
-              // This line triggers the browser's "Allow location access?" popup
-              navigator.geolocation.getCurrentPosition(
-                function (position) {
-                  // User clicked Allow — attach coordinates to hidden inputs
-                  latInput.value = position.coords.latitude;
-                  lonInput.value = position.coords.longitude;
-                  // Now submit the form with coordinates included
-                  form.submit();
-                },
-                function (error) {
-                  // User clicked Block or location failed — submit anyway without coordinates
-                  console.warn('Location access denied:', error.message);
+              locationRequestPending = true;
+              locationBtn.disabled = true;
+              locationStatus.textContent = 'Waiting for location permission...';
+
+              function finishLocationRequest() {
+                locationRequestPending = false;
+                locationBtn.disabled = false;
+                if (submitAfterLocation) {
+                  submitAfterLocation = false;
                   form.submit();
                 }
+              }
+
+              navigator.geolocation.getCurrentPosition(
+                function (position) {
+                  latInput.value = position.coords.latitude;
+                  lonInput.value = position.coords.longitude;
+                  locationStatus.textContent = 'Location added.';
+                  finishLocationRequest();
+                },
+                function (error) {
+                  locationStatus.textContent = error.code === error.PERMISSION_DENIED
+                    ? 'Location is blocked. Allow it in this site’s browser settings, or continue without it.'
+                    : 'Could not get your location. You can continue without it.';
+                  finishLocationRequest();
+                }
               );
+            }
+
+            locationBtn.addEventListener('click', function () {
+              requestLocation(false);
+            });
+
+            form.addEventListener('submit', function (event) {
+              if (latInput.value && lonInput.value) return;
+              event.preventDefault();
+              requestLocation(true);
             });
           })();
         </script>

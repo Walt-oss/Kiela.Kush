@@ -134,11 +134,13 @@ def home():
             map_longitude = float(user.longitude)
             if not (-90 <= map_latitude <= 90 and -180 <= map_longitude <= 180):
                 raise ValueError("Stored coordinates are outside valid ranges")
-            dispensaries = fetch_dispensaries(map_latitude, map_longitude)
         except (TypeError, ValueError):
             map_latitude, map_longitude = -26.2041, 28.0473
-        except Exception:
-            app.logger.exception("Failed to fetch dispensaries from Overpass")
+
+    try:
+        dispensaries = fetch_dispensaries(map_latitude, map_longitude)
+    except Exception:
+        app.logger.exception("Failed to fetch dispensaries from Overpass")
 
     return render_template(
         "Home.html",
@@ -209,20 +211,21 @@ def register():
         session.clear()
         session["user_id"] = user.id
 
+        map_latitude = map_latitude if map_latitude is not None else -26.2041
+        map_longitude = map_longitude if map_longitude is not None else 28.0473
         dispensaries = []
-        if map_latitude is not None and map_longitude is not None:
-            try:
-                dispensaries = fetch_dispensaries(map_latitude, map_longitude)
-            except Exception:
-                app.logger.exception("Failed to fetch dispensaries from Overpass")
+        try:
+            dispensaries = fetch_dispensaries(map_latitude, map_longitude)
+        except Exception:
+            app.logger.exception("Failed to fetch dispensaries from Overpass")
 
         return render_template(
             "Home.html",
             user=user,
             dispensaries=dispensaries,
             desired_feeling=desired_feeling,
-            map_latitude=map_latitude if map_latitude is not None else -26.2041,
-            map_longitude=map_longitude if map_longitude is not None else 28.0473,
+            map_latitude=map_latitude,
+            map_longitude=map_longitude,
         )
 
     return render_template("register.html", mode="register", error="All fields required")
