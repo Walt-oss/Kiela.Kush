@@ -246,6 +246,12 @@
     }
 
     .signin-link a:hover { text-decoration: underline; }
+
+    .form-error {
+      color: #fca5a5;
+      font-size: 0.85rem;
+      margin: 1rem 0;
+    }
   </style>
 </head>
 <body>
@@ -276,21 +282,26 @@
   <main>
     <div class="card">
       <div class="card-header">
-        <h1>Create your account</h1>
-        <p>Find strains matched to your vibe.</p>
+        <h1>{{ 'Welcome back' if mode == 'login' else 'Create your account' }}</h1>
+        <p>{{ 'Sign in to continue.' if mode == 'login' else 'Find strains matched to your vibe.' }}</p>
       </div>
 
-      <form action="/register" method="POST">
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+
+      <form action="{{ url_for('login' if mode == 'login' else 'register') }}" method="POST">
+        {% if mode != 'login' %}
         <div class="form-group">
           <label for="name">Name</label>
           <input type="text" id="name" name="name" placeholder="Your name" required />
         </div>
+        {% endif %}
 
         <div class="form-group">
           <label for="email">Email</label>
           <input type="email" id="email" name="email" placeholder="you@example.com" required />
         </div>
 
+        {% if mode != 'login' %}
         <div class="form-group">
           <label for="desired_feeling">Desired feeling</label>
           <select id="desired_feeling" name="desired_feeling" required>
@@ -342,6 +353,7 @@
             });
           })();
         </script>
+        {% endif %}
 
       
 
@@ -350,10 +362,14 @@
           <input type="password" id="password" name="password" placeholder="••••••••" required />
         </div>
 
-        <button type="submit" class="btn">Create account</button>
+        <button type="submit" class="btn">{{ 'Sign in' if mode == 'login' else 'Create account' }}</button>
       </form>
 
-      <p class="signin-link">Already have an account? <a href="/login">Sign in</a></p>
+      {% if mode == 'login' %}
+      <p class="signin-link">New here? <a href="{{ url_for('index') }}">Create an account</a></p>
+      {% else %}
+      <p class="signin-link">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+      {% endif %}
     </div>
   </main>
 

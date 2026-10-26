@@ -1,9 +1,11 @@
 import os
+import hmac
 import requests
 
-from flask import Flask, render_template, request
+from flask import Flask, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
+from werkzeug.security import check_password_hash, generate_password_hash
 
 
 app = Flask(__name__)
@@ -98,21 +100,73 @@ def fetch_dispensaries(latitude, longitude, radius_m=5000):
     return dispensaries
 
 
+def verify_user_password(user, password):
+    stored_password = user.password or ""
+    if stored_password.startswith(("scrypt:", "pbkdf2:")):
+        try:
+            return check_password_hash(stored_password, password)
+        except ValueError:
+            return False
+
+    if hmac.compare_digest(stored_password, password):
+        user.password = generate_password_hash(password)
+        db.session.commit()
+        return True
+    return False
+
+
 @app.route("/", methods=["GET"])
 def index():
-    return render_template("register.html")
+    return render_template("register.html", mode="register")
 
 
 @app.route("/home", methods=["GET"])
 def home():
+    user_id = session.get("user_id")
+    user = db.session.get(Users, user_id) if user_id else None
+    map_latitude = -26.2041
+    map_longitude = 28.0473
+    dispensaries = []
+
+    if user and user.latitude and user.longitude:
+        try:
+            map_latitude = float(user.latitude)
+            map_longitude = float(user.longitude)
+            if not (-90 <= map_latitude <= 90 and -180 <= map_longitude <= 180):
+                raise ValueError("Stored coordinates are outside valid ranges")
+            dispensaries = fetch_dispensaries(map_latitude, map_longitude)
+        except (TypeError, ValueError):
+            map_latitude, map_longitude = -26.2041, 28.0473
+        except Exception:
+            app.logger.exception("Failed to fetch dispensaries from Overpass")
+
     return render_template(
         "Home.html",
-        user=None,
-        dispensaries=[],
+        user=user,
+        dispensaries=dispensaries,
         desired_feeling=None,
-        map_latitude=-26.2041,
-        map_longitude=28.0473,
+        map_latitude=map_latitude,
+        map_longitude=map_longitude,
     )
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        user = Users.query.filter_by(email=email).first()
+
+        if user and verify_user_password(user, password):
+            session.clear()
+            session["user_id"] = user.id
+            return redirect(url_for("home"))
+
+        return render_template(
+            "register.html", mode="login", error="Email or password is incorrect"
+        )
+
+    return render_template("register.html", mode="login")
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -127,7 +181,9 @@ def register():
         longitude = data.get("longitude", "").strip()
 
         if not (name and email and password and desired_feeling):
-            return render_template("register.html", error="All fields required")
+            return render_template(
+                "register.html", mode="register", error="All fields required"
+            )
 
         map_latitude = None
         map_longitude = None
@@ -143,13 +199,15 @@ def register():
         user = Users(
             name,
             email,
-            password,
+            generate_password_hash(password),
             desired_feeling,
             str(map_latitude) if map_latitude is not None else None,
             str(map_longitude) if map_longitude is not None else None,
         )
         db.session.add(user)
         db.session.commit()
+        session.clear()
+        session["user_id"] = user.id
 
         dispensaries = []
         if map_latitude is not None and map_longitude is not None:
@@ -167,7 +225,7 @@ def register():
             map_longitude=map_longitude if map_longitude is not None else 28.0473,
         )
 
-    return render_template("register.html", error="All fields required")
+    return render_template("register.html", mode="register", error="All fields required")
 
 
 if __name__ == "__main__":
