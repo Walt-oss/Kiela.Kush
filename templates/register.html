@@ -166,22 +166,6 @@
       margin-bottom: 1.1rem;
     }
 
-    .location-btn {
-      width: 100%;
-      padding: 0.7rem 1rem;
-      border: 1px solid var(--border-focus);
-      border-radius: 999px;
-      background: var(--surface);
-      color: var(--text-primary);
-      font: inherit;
-      cursor: pointer;
-    }
-
-    .location-btn:disabled {
-      cursor: wait;
-      opacity: 0.65;
-    }
-
     .location-status {
       margin-top: 0.45rem;
       color: var(--text-secondary);
@@ -342,9 +326,7 @@
         <input type="hidden" id="longitude" name="longitude" />
 
         <div class="form-group">
-          <label for="locationBtn">Nearby dispensaries</label>
-          <button type="button" class="location-btn" id="locationBtn">Use my location</button>
-          <p class="location-status" id="locationStatus" role="status" aria-live="polite">Location is optional. You can also continue without it.</p>
+          <p class="location-status" id="locationStatus" role="status" aria-live="polite">Location is requested after you submit and is optional.</p>
         </div>
 
         <script>
@@ -352,58 +334,38 @@
             const form = document.querySelector('form');
             const latInput = document.getElementById('latitude');
             const lonInput = document.getElementById('longitude');
-            const locationBtn = document.getElementById('locationBtn');
             const locationStatus = document.getElementById('locationStatus');
-            let locationRequestPending = false;
-            let submitAfterLocation = false;
+            const submitButton = form.querySelector('button[type="submit"]');
+            let submitting = false;
 
-            function requestLocation(shouldSubmit) {
-              if (shouldSubmit) submitAfterLocation = true;
-              if (locationRequestPending) return;
+            form.addEventListener('submit', function (event) {
+              if (submitting) return;
+              event.preventDefault();
+              submitting = true;
+
+              function submitForm() {
+                form.submit();
+              }
+
               if (!navigator.geolocation) {
-                locationStatus.textContent = 'Location is not available in this browser.';
-                if (submitAfterLocation) form.submit();
-                submitAfterLocation = false;
+                locationStatus.textContent = 'Location is unavailable; continuing without it.';
+                submitForm();
                 return;
               }
 
-              locationRequestPending = true;
-              locationBtn.disabled = true;
-              locationStatus.textContent = 'Waiting for location permission...';
-
-              function finishLocationRequest() {
-                locationRequestPending = false;
-                locationBtn.disabled = false;
-                if (submitAfterLocation) {
-                  submitAfterLocation = false;
-                  form.submit();
-                }
-              }
-
+              submitButton.disabled = true;
+              submitButton.textContent = 'Waiting for location permission...';
               navigator.geolocation.getCurrentPosition(
                 function (position) {
                   latInput.value = position.coords.latitude;
                   lonInput.value = position.coords.longitude;
-                  locationStatus.textContent = 'Location added.';
-                  finishLocationRequest();
+                  submitForm();
                 },
-                function (error) {
-                  locationStatus.textContent = error.code === error.PERMISSION_DENIED
-                    ? 'Location is blocked. Allow it in this site’s browser settings, or continue without it.'
-                    : 'Could not get your location. You can continue without it.';
-                  finishLocationRequest();
+                function () {
+                  locationStatus.textContent = 'Location was not shared; continuing without it.';
+                  submitForm();
                 }
               );
-            }
-
-            locationBtn.addEventListener('click', function () {
-              requestLocation(false);
-            });
-
-            form.addEventListener('submit', function (event) {
-              if (latInput.value && lonInput.value) return;
-              event.preventDefault();
-              requestLocation(true);
             });
           })();
         </script>

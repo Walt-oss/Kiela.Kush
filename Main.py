@@ -74,7 +74,7 @@ def fetch_dispensaries(latitude, longitude, radius_m=5000):
       way(around:{int(radius_m)},{latitude},{longitude})["shop"="cannabis"];
       relation(around:{int(radius_m)},{latitude},{longitude})["shop"="cannabis"];
     );
-    out center tags;
+    out tags center;
     """
     response = requests.post(
         app.config["OVERPASS_URL"],
