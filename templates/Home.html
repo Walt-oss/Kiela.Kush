@@ -519,47 +519,7 @@
 
   </main>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script>
-    const themeBtn = document.getElementById('themeBtn');
-    const html = document.documentElement;
-
-    themeBtn.addEventListener('click', () => {
-      const isDark = html.getAttribute('data-theme') === 'dark';
-      html.setAttribute('data-theme', isDark ? 'light' : 'dark');
-      themeBtn.textContent = isDark ? '☀️' : '🌙';
-    });
-
-    function toggleLike(btn) {
-      const liked = btn.classList.toggle('liked');
-      btn.textContent = liked ? '💜' : '🤍';
-    }
-
-    const USER_LAT = {{ map_latitude|tojson }};
-    const USER_LNG = {{ map_longitude|tojson }};
-    const DISPENSARIES = {{ dispensaries|tojson }};
-
-    const map = L.map('map').setView([USER_LAT, USER_LNG], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
-
-    L.circleMarker([USER_LAT, USER_LNG], {
-      radius: 7,
-      color: '#fff',
-      weight: 2,
-      fillColor: '#7c3fc0',
-      fillOpacity: 1
-    }).addTo(map).bindPopup('Your location');
-
-    DISPENSARIES.forEach(place => {
-      const marker = L.marker([place.lat, place.lon]).addTo(map);
-      const popup = document.createElement('span');
-      popup.textContent = place.name;
-      marker.bindPopup(popup);
-    });
-
+ 
     // Filter strains by desired feeling when rendered after register POST
     const DESIRED = "{{ request.form.get('desired_state', '') }}";
     if (DESIRED) {
