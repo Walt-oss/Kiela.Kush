@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>k.k — Home</title>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,300;0,400;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -257,27 +256,6 @@
 
     .like-btn:active { transform: scale(0.9); }
 
-    /* stores section */
-    .stores-section { }
-
-    .map-wrapper {
-      margin-top: 1.5rem;
-      border-radius: 28px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      height: 420px;
-    }
-
-    #map {
-      width: 100%;
-      height: 100%;
-    }
-
-    .leaflet-container {
-      background: #111 !important;
-      font-family: 'DM Sans', sans-serif !important;
-    }
-
     /* store feed */
     .store-feed {
       display: flex;
@@ -473,15 +451,6 @@
         <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
       </div>
 
-    </div>
-
-    <!-- stores section -->
-    <div class="stores-section">
-      <h2 class="section-headline">"Stores near you"</h2>
-      <p class="section-sub">Dispensaries in your area</p>
-      <div class="map-wrapper">
-        <div id="map"></div>
-      </div>
     </div>
 
     <!-- online stores feed -->

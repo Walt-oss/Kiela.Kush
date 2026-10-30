@@ -1,5 +1,3 @@
 gunicorn
 Flask
-Mapbox
 Flask-SQLAlchemy
-requests
