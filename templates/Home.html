@@ -488,8 +488,8 @@
 
   </main>
 
- 
-    // Filter strains by desired feeling when rendered after register POST
+ <script>
+   // Filter strains by desired feeling when rendered after register POST
     const DESIRED = "{{ request.form.get('desired_state', '') }}";
     if (DESIRED) {
       document.querySelectorAll('.strain-card').forEach(card => {
