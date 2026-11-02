@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ user.name }}'s Profile</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      background: #17121f;
+      color: #f5f2fc;
+    }
+
+    body { margin: 0; }
+    nav, main { width: min(760px, calc(100% - 2rem)); margin: auto; }
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1.25rem 0;
+    }
+    nav a, button { color: inherit; }
+    .logo { font-size: 1.4rem; font-weight: 700; text-decoration: none; }
+    main { padding: 1rem 0 3rem; }
+    section {
+      margin: 1.25rem 0;
+      padding: 1.5rem;
+      border: 1px solid #443853;
+      border-radius: 1rem;
+      background: #211a2b;
+    }
+    h1, h2 { margin-top: 0; }
+    .avatar {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #382b49;
+    }
+    .feelings { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; }
+    .feeling { display: flex; gap: .5rem; align-items: center; }
+    input[type="file"] { display: block; margin: .75rem 0; }
+    button {
+      border: 0;
+      border-radius: .6rem;
+      padding: .7rem 1rem;
+      background: #d4b8f5;
+      color: #1a0a2e;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .error { color: #ff9aab; }
+    .strain-list { padding-left: 1.25rem; }
+    .strain-list li { margin: .65rem 0; }
+    .muted { color: #c4b8d2; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a class="logo" href="{{ url_for('home') }}">k.k</a>
+    <a href="{{ url_for('home') }}">Back to recommendations</a>
+  </nav>
+
+  <main>
+    <h1>{{ user.name }}</h1>
+
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form action="{{ url_for('profile') }}" method="post" enctype="multipart/form-data">
+      <section>
+        <h2>Profile photo</h2>
+        {% if profile.profile_photo %}
+        <img class="avatar" src="{{ url_for('profile_photo') }}" alt="Profile photo">
+        {% else %}
+        <p class="muted">No profile photo yet.</p>
+        {% endif %}
+        <h2 style="margin-top: 1.5rem">Update profile photo</h2>
+        <p class="muted">JPG, PNG, or WebP; maximum size 2 MB.</p>
+        <input type="file" name="profile_photo" accept=".jpg,.jpeg,.png,.webp">
+        {% if profile.profile_photo %}
+        <label class="feeling">
+        </label>
+        {% endif %}
+      </section>
+
+      <section>
+        <h2>Favorite desired feelings</h2>
+        <div class="feelings">
+          {% for feeling in feelings %}
+          <label class="feeling">
+            <input
+              type="checkbox"
+              name="favorite_feelings"
+              value="{{ feeling }}"
+              {% if feeling in favorite_feelings %}checked{% endif %}
+            >
+            {{ feeling|capitalize }}
+          </label>
+          {% endfor %}
+        </div>
+      </section>
+
+      <button type="submit">Save profile</button>
+    </form>
+
+    <section>
+      <h2>Previously liked strains</h2>
+      {% if profile.liked_strains %}
+      <ul class="strain-list">
+        {% for strain in profile.liked_strains %}
+        <li>{{ strain.strain_name }} <span class="muted">({{ strain.subspecies }})</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">You haven't liked any strains yet. Like a strain on the recommendations page to save it here.</p>
+      {% endif %}
+    </section>
+
+    <section>
+      <h2>Account</h2>
+      <form action="{{ url_for('logout') }}" method="post">
+        <button type="submit">Sign out</button>
+      </form>
+      <form action="{{ url_for('delete_account') }}" method="post" onsubmit="return confirm('Delete your account and profile permanently? This cannot be undone.');">
+        <button type="submit">Delete account</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

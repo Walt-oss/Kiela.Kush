@@ -317,58 +317,9 @@
             <option value="creative">Creative</option>
             <option value="energetic">Energetic/Boosted</option>
             <option value="focused">Focused</option>
-            <option value="sleepy">Aroused</option>
+            <option value="aroused">Aroused</option>
           </select>
         </div>
-        
-        
-        <input type="hidden" id="latitude" name="latitude" />
-        <input type="hidden" id="longitude" name="longitude" />
-
-        <div class="form-group">
-          <p class="location-status" id="locationStatus" role="status" aria-live="polite">Location is requested after you submit and is optional.</p>
-        </div>
-
-        <script>
-          (function () {
-            const form = document.querySelector('form');
-            const latInput = document.getElementById('latitude');
-            const lonInput = document.getElementById('longitude');
-            const locationStatus = document.getElementById('locationStatus');
-            const submitButton = form.querySelector('button[type="submit"]');
-            let submitting = false;
-
-            form.addEventListener('submit', function (event) {
-              if (submitting) return;
-              event.preventDefault();
-              submitting = true;
-
-              function submitForm() {
-                form.submit();
-              }
-
-              if (!navigator.geolocation) {
-                locationStatus.textContent = 'Location is unavailable; continuing without it.';
-                submitForm();
-                return;
-              }
-
-              submitButton.disabled = true;
-              submitButton.textContent = 'Waiting for location permission...';
-              navigator.geolocation.getCurrentPosition(
-                function (position) {
-                  latInput.value = position.coords.latitude;
-                  lonInput.value = position.coords.longitude;
-                  submitForm();
-                },
-                function () {
-                  locationStatus.textContent = 'Location was not shared; continuing without it.';
-                  submitForm();
-                }
-              );
-            });
-          })();
-        </script>
         {% endif %}
 
       

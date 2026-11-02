@@ -163,6 +163,79 @@
       font-weight: 300;
     }
 
+    .strain-search {
+      position: sticky;
+      top: 5rem;
+      z-index: 50;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(150px, 190px) auto;
+      gap: 0.65rem;
+      margin-bottom: 2rem;
+      padding: 0.75rem 0;
+      background: var(--bg);
+    }
+
+    .strain-search input,
+    .strain-search select {
+      min-width: 0;
+      min-height: 46px;
+      padding: 0 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-primary);
+      font: inherit;
+    }
+
+    .strain-search input:focus,
+    .strain-search select:focus {
+      outline: 2px solid var(--border-focus);
+      outline-offset: 1px;
+    }
+
+    .strain-search button {
+      min-height: 46px;
+      padding: 0 1.2rem;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: var(--accent-btn-text);
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .load-more-btn {
+      display: block;
+      margin: 0 auto 3rem;
+      padding: 0.7rem 1.4rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text-primary);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .load-more-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+    }
+
+    .load-more-btn:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+
+    .load-more-btn[hidden] {
+      display: none;
+    }
+
+    @media (max-width: 560px) {
+      .strain-search {
+        grid-template-columns: 1fr;
+      }
+    }
+
     /* strain feed */
     .strain-feed {
       display: flex;
@@ -223,12 +296,6 @@
       color: var(--text-secondary);
       background: var(--surface);
       white-space: nowrap;
-    }
-
-    .badge.thc {
-      color: var(--accent);
-      border-color: var(--border-focus);
-      background: var(--accent-dim);
     }
 
     .like-btn {
@@ -370,88 +437,62 @@
   </div>
 
   <nav>
-    <a href="/" class="logo">k.k</a>
+    <a href="{{ url_for('home') }}" class="logo">k.k</a>
     <div class="nav-right">
-      <p class="greeting">Hey, <span>{{ request.form.get('name') or 'friend' }}</span></p>
+      <p class="greeting">Hey, <span>{{ user.name if user else request.form.get('name') or 'friend' }}</span></p>
+      <a href="{{ url_for('profile') }}">Profile</a>
       <button class="theme-toggle" id="themeBtn" aria-label="Toggle theme">🌙</button>
     </div>
   </nav>
 
   <main>
 
+    <form class="strain-search" id="strainSearch" action="{{ url_for('home') }}" method="get">
+      <input
+        type="search"
+        name="q"
+        value="{{ search_query or '' }}"
+        placeholder="Search strain names"
+        aria-label="Search strain names"
+        maxlength="80"
+      />
+      <select name="feeling" aria-label="Rank by desired feeling" required>
+        <option value="" disabled {% if not desired_feeling %}selected{% endif %}>Choose a feeling</option>
+        {% for feeling in ["euphoric", "relaxed", "creative", "energetic", "focused", "aroused"] %}
+        <option value="{{ feeling }}" {% if desired_feeling == feeling %}selected{% endif %}>{{ feeling|capitalize }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">Search</button>
+    </form>
+
     <!-- strain feed -->
     <h1 class="section-headline">"These are the best for that…"</h1>
-    <p class="section-sub">Based on your desired feeling</p>
+    <p class="section-sub">
+      {% if desired_feeling %}
+        {% if search_query %}
+          Strains matching “{{ search_query }}”, ranked for {{ desired_feeling|capitalize }}
+        {% else %}
+          Top matches for {{ desired_feeling|capitalize }}
+        {% endif %}
+      {% else %}
+        Choose a feeling to rank strains by their score
+      {% endif %}
+    </p>
 
-    <div class="strain-feed">
-
-      <div class="strain-card" data-feeling="euphoric">
-        <div class="strain-left">
-          <span class="strain-name">Gelato</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Hybrid</span>
-          <span class="badge thc">THC 20%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
-      <div class="strain-card" data-feeling="energetic">
-        <div class="strain-left">
-          <span class="strain-name">Sour Diesel</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Sativa</span>
-          <span class="badge thc">THC 22%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
-      <div class="strain-card" data-feeling="euphoric">
-        <div class="strain-left">
-          <span class="strain-name">White Runtz</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Hybrid</span>
-          <span class="badge thc">THC 22%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
-      <div class="strain-card" data-feeling="creative">
-        <div class="strain-left">
-          <span class="strain-name">Blue Dream</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Sativa</span>
-          <span class="badge thc">THC 21%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
-      <div class="strain-card" data-feeling="euphoric">
-        <div class="strain-left">
-          <span class="strain-name">Mimosa</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Hybrid</span>
-          <span class="badge thc">THC 23%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
-      <div class="strain-card" data-feeling="energetic">
-        <div class="strain-left">
-          <span class="strain-name">Tangie</span>
-        </div>
-        <div class="strain-badges">
-          <span class="badge">Sativa</span>
-          <span class="badge thc">THC 19%</span>
-        </div>
-        <button class="like-btn" onclick="toggleLike(this)" aria-label="Like strain">🤍</button>
-      </div>
-
+    <div
+      class="strain-feed"
+      id="strainFeed"
+      data-next-offset="{{ strains|length }}"
+      data-has-more="{{ 'true' if has_more_strains else 'false' }}"
+    >
+      {% include "_strain_cards.html" %}
+      {% if not strains %}
+      <p class="section-sub">No strains matched this search and feeling.</p>
+      {% endif %}
     </div>
+    <button class="load-more-btn" id="loadMoreStrains" type="button" {% if not has_more_strains %}hidden{% endif %}>Load more</button>
+    <p class="section-sub" id="strainFeedStatus" role="status" aria-live="polite" hidden></p>
+    <p class="section-sub" id="likeStatus" role="status" aria-live="polite" hidden></p>
 
     <!-- online stores feed -->
     {% if stores and stores|length > 0 %}
@@ -488,16 +529,107 @@
 
   </main>
 
- <script>
-   // Filter strains by desired feeling when rendered after register POST
-    const DESIRED = "{{ request.form.get('desired_state', '') }}";
-    if (DESIRED) {
-      document.querySelectorAll('.strain-card').forEach(card => {
-        if (card.dataset.feeling !== DESIRED) card.style.display = 'none';
-      });
-      const sub = document.querySelector('.section-sub');
-      if (sub) sub.textContent = `Based on your desired feeling: ${DESIRED}`;
+  <script>
+    const btn = document.getElementById('themeBtn');
+    const html = document.documentElement;
+
+    btn.addEventListener('click', () => {
+      const isDark = html.getAttribute('data-theme') === 'dark';
+      html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      btn.textContent = isDark ? '☀️' : '🌙';
+    });
+
+    const strainFeed = document.getElementById('strainFeed');
+    const loadMoreButton = document.getElementById('loadMoreStrains');
+    const strainSearch = document.getElementById('strainSearch');
+    const strainFeedStatus = document.getElementById('strainFeedStatus');
+    const likeStatus = document.getElementById('likeStatus');
+    let nextOffset = Number(strainFeed.dataset.nextOffset);
+    let hasMoreStrains = strainFeed.dataset.hasMore === 'true';
+    let loadingStrains = false;
+    let feedObserver;
+
+    async function loadMoreStrains() {
+      if (!hasMoreStrains || loadingStrains) return;
+
+      loadingStrains = true;
+      loadMoreButton.disabled = true;
+      strainFeedStatus.hidden = false;
+      strainFeedStatus.textContent = 'Loading more strains…';
+
+      const params = new URLSearchParams(new FormData(strainSearch));
+      params.set('offset', String(nextOffset));
+      try {
+        const response = await fetch(`{{ url_for('home_strains') }}?${params}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          throw new Error(`Loading strains failed (${response.status})`);
+        }
+
+        const page = await response.json();
+        strainFeed.insertAdjacentHTML('beforeend', page.html);
+        nextOffset += page.count;
+        hasMoreStrains = page.has_more;
+        loadMoreButton.hidden = !hasMoreStrains;
+        strainFeedStatus.textContent = hasMoreStrains ? '' : 'You’ve reached the end of the results.';
+        strainFeedStatus.hidden = hasMoreStrains;
+        if (hasMoreStrains) {
+          feedObserver?.observe(loadMoreButton);
+        } else {
+          feedObserver?.unobserve(loadMoreButton);
+        }
+      } catch (error) {
+        strainFeedStatus.hidden = false;
+        strainFeedStatus.textContent = 'Could not load more strains. Select “Load more” to retry.';
+        feedObserver?.unobserve(loadMoreButton);
+        console.error(error);
+      } finally {
+        loadingStrains = false;
+        loadMoreButton.disabled = false;
+      }
     }
+
+    loadMoreButton.addEventListener('click', loadMoreStrains);
+    if ('IntersectionObserver' in window && hasMoreStrains) {
+      feedObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMoreStrains();
+      }, { rootMargin: '400px' });
+      feedObserver.observe(loadMoreButton);
+    }
+
+    strainFeed.addEventListener('submit', async (event) => {
+      const form = event.target.closest('.strain-like-form');
+      if (!form) return;
+
+      event.preventDefault();
+      const likeButton = form.querySelector('.like-btn');
+      likeButton.disabled = true;
+      likeStatus.hidden = true;
+
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
+        if (!response.ok) {
+          throw new Error(`Updating strain like failed (${response.status})`);
+        }
+
+        const result = await response.json();
+        likeButton.classList.toggle('liked', result.liked);
+        likeButton.setAttribute('aria-pressed', String(result.liked));
+        likeButton.setAttribute('aria-label', `${result.liked ? 'Unlike' : 'Like'} ${likeButton.dataset.strainName}`);
+        likeButton.textContent = result.liked ? '💗' : '🤍';
+      } catch (error) {
+        likeStatus.hidden = false;
+        likeStatus.textContent = 'Could not update this like. Please try again.';
+        console.error(error);
+      } finally {
+        likeButton.disabled = false;
+      }
+    });
   </script>
 </body>
 </html>

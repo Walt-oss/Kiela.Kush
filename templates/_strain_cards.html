@@ -1,0 +1,20 @@
+{% for strain, score in strains %}
+<div class="strain-card">
+  <div class="strain-left">
+    <span class="strain-name">{{ strain.strain_name }}</span>
+  </div>
+  <div class="strain-badges">
+    <span class="badge">{{ strain.subspecies }}</span>
+    <span class="badge">Match {{ score }}/10</span>
+  </div>
+  <form class="strain-like-form" action="{{ url_for('toggle_strain_like', strain_name=strain.strain_name) }}" method="post">
+    <button
+      class="like-btn{% if strain.strain_name in liked_strain_names %} liked{% endif %}"
+      type="submit"
+      data-strain-name="{{ strain.strain_name }}"
+      aria-label="{{ 'Unlike' if strain.strain_name in liked_strain_names else 'Like' }} {{ strain.strain_name }}"
+      aria-pressed="{{ 'true' if strain.strain_name in liked_strain_names else 'false' }}"
+    >{{ '💗' if strain.strain_name in liked_strain_names else '🤍' }}</button>
+  </form>
+</div>
+{% endfor %}

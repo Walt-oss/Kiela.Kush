@@ -28,13 +28,16 @@ An AI-powered web app that collects basic user details (name, location, email, d
 ## High-level Architecture
 1. Client (browser) — user fills registration/recommendation form
 2. Flask API — validates input, creates user record, invokes recommender
-3. Database — stores users and strain metadata
+3. Database — stores users, profile preferences, likes, and strain metadata
 4. Recommender — scores and returns top N strains (rule-based for MVP)
 5. Store layer — Button from strain/on page → store URL(s); click tracking via redirect endpoint
 6. Analytics — logs recommendations and outbound clicks
 
 ## Data algorithm (minimal)
 - User: id, name, email, location, password_hash, desired_feeling, created_at
+- UserProfile: one-to-one with User; stores the profile photo filename
+- ProfileFavoriteFeeling: profile-to-feeling preferences
+- ProfileLikedStrain: profile-to-strain likes
 - Strain: id, name, subspecies (indica/sativa/hybrid), thc_percent, tags (array), feelings (array)
 - ClickEvent: id, user_id, strain_id, store, timestamp
 
@@ -54,10 +57,16 @@ An AI-powered web app that collects basic user details (name, location, email, d
 5. Render `Home` template with `name`, `desired_feeling`, and `recommendations`
 6. User clicks a store link → hit `/outbound?user=...&strain=...&store=...` redirect handler that logs the ClickEvent then forwards to retailer URL
 
+## Strain dataset and feeling scores
+
+The strain catalog is imported from the MIT-licensed [Kushy cannabis dataset](https://github.com/kushyapp/cannabis-dataset), using its [2017 strain CSV](../data/strains-kushy_api.2017-11-14.csv). The license is included at `data/KUSHY_DATASET_LICENSE`. Run `python -m flask --app Main seed-strains` once after installing the application. After changing the effect mapping, run `python -m flask --app Main seed-strains --force` to rebuild scores; source CSV changes are detected automatically.
+
+Each strain receives one score per feeling: euphoric, relaxed, creative, energetic, focused, and aroused. Scores are heuristic mappings of the dataset's effect labels, not measured outcomes: a direct label match scores 10, a configured synonym scores 8, and an unmatched or missing effect scores 1. The synonym mappings are maintained in `Main.py`. The dataset and scoring version are recorded in the database so the import runs once per version.
+
 ## Minimal Run Checklist
-1. Create virtualenv and install deps (add `requirements.txt`): `Flask`, `Flask-SQLAlchemy`, `Werkzeug`
-2. Run `populate_strains.py` to seed the `Strain` table
-3. Start app: `python Main.py` and test form → results
+1. Create a virtualenv and install dependencies from `requirements.txt`.
+2. Run `python -m flask --app Main seed-strains` to import the strain catalog and create its feeling scores.
+3. Start app: `python Main.py` and test registration, recommendations, and profiles.
 
 ## Security & Compliance Notes
 - Hash passwords with `werkzeug.security.generate_password_hash`
@@ -72,5 +81,3 @@ An AI-powered web app that collects basic user details (name, location, email, d
 5. Add unit tests for recommender logic
 
 ---
-
-
