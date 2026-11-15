@@ -1,11 +1,16 @@
 import csv
 import hashlib
+import io
 import os
 import hmac
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 import click
+from dotenv import load_dotenv
+from google.api_core.exceptions import NotFound
+from google.cloud import storage
 from flask import (
     Flask,
     abort,
@@ -14,6 +19,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -33,18 +39,42 @@ from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
-app = Flask(__name__)
+load_dotenv(Path(__file__).resolve().with_name(".env"))
 
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", "sqlite:///mydb.db")
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-key-change-me")
-app.config["PROFILE_PHOTO_FOLDER"] = os.path.join(app.instance_path, "profile_photos")
-app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+app = Flask(__name__)
+database_url = os.getenv("DATABASE_URL")
+if not database_url:
+    raise RuntimeError("DATABASE_URL must be set in the environment or .env file")
+
+secret_key = os.getenv("SECRET_KEY")
+if not secret_key:
+    raise RuntimeError("SECRET_KEY must be set in the environment or .env file")
+
+app.config.update(
+    SQLALCHEMY_DATABASE_URI=database_url,
+    SECRET_KEY=secret_key,
+    PROFILE_PHOTO_BUCKET=os.getenv("PROFILE_PHOTO_BUCKET") or None,
+    PROFILE_PHOTO_FOLDER=os.getenv(
+        "PROFILE_PHOTO_LOCAL_DIR",
+        os.path.join(app.instance_path, "profile_photos"),
+    ),
+    MAX_CONTENT_LENGTH=int(os.getenv("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
+)
+if os.getenv("K_SERVICE") and not app.config["PROFILE_PHOTO_BUCKET"]:
+    raise RuntimeError("PROFILE_PHOTO_BUCKET must be set when running on Cloud Run")
+
 ALLOWED_PROFILE_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 PROFILE_PHOTO_FORMATS = {
     ".jpg": "JPEG",
     ".jpeg": "JPEG",
     ".png": "PNG",
     ".webp": "WEBP",
+}
+PROFILE_PHOTO_MIME_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
 }
 
 login_manager = LoginManager()
@@ -402,16 +432,53 @@ def get_or_create_profile(user):
     return profile
 
 
-def remove_profile_photo(filename):
-    if filename:
-        photo_path = os.path.join(
-            current_app.config["PROFILE_PHOTO_FOLDER"],
-            os.path.basename(filename),
+@lru_cache(maxsize=1)
+def get_storage_client():
+    return storage.Client()
+
+
+def store_profile_photo(upload, filename, content_type):
+    object_key = f"profile-photos/{filename}"
+    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
+    if bucket_name:
+        blob = get_storage_client().bucket(bucket_name).blob(object_key)
+        upload.stream.seek(0)
+        blob.upload_from_file(
+            upload.stream,
+            content_type=content_type,
+            rewind=True,
         )
+    else:
+        os.makedirs(current_app.config["PROFILE_PHOTO_FOLDER"], exist_ok=True)
+        upload.save(
+            os.path.join(
+                current_app.config["PROFILE_PHOTO_FOLDER"],
+                filename,
+            )
+        )
+    return object_key
+
+
+def remove_profile_photo(object_key):
+    if not object_key:
+        return
+
+    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
+    if bucket_name:
         try:
-            os.remove(photo_path)
-        except FileNotFoundError:
+            get_storage_client().bucket(bucket_name).blob(object_key).delete()
+        except NotFound:
             pass
+        return
+
+    photo_path = os.path.join(
+        current_app.config["PROFILE_PHOTO_FOLDER"],
+        os.path.basename(object_key),
+    )
+    try:
+        os.remove(photo_path)
+    except FileNotFoundError:
+        pass
 
 
 STRAIN_PAGE_SIZE = 24
@@ -570,11 +637,11 @@ def profile():
 
             if extension:
                 filename = f"{uuid.uuid4().hex}{extension}"
-                os.makedirs(current_app.config["PROFILE_PHOTO_FOLDER"], exist_ok=True)
-                upload.save(
-                    os.path.join(current_app.config["PROFILE_PHOTO_FOLDER"], filename)
+                user_profile.profile_photo = store_profile_photo(
+                    upload,
+                    filename,
+                    PROFILE_PHOTO_MIME_TYPES[extension],
                 )
-                user_profile.profile_photo = filename
             elif request.form.get("remove_profile_photo") == "1":
                 user_profile.profile_photo = None
 
@@ -622,12 +689,29 @@ def delete_account():
 @login_required
 def profile_photo():
     user_profile = get_or_create_profile(current_user)
-    if not user_profile.profile_photo:
+    object_key = user_profile.profile_photo
+    if not object_key:
         abort(404)
-    return send_from_directory(
-        current_app.config["PROFILE_PHOTO_FOLDER"],
-        user_profile.profile_photo,
-    )
+
+    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
+    if bucket_name:
+        blob = get_storage_client().bucket(bucket_name).blob(object_key)
+        try:
+            photo = blob.download_as_bytes()
+        except NotFound:
+            abort(404)
+        response = send_file(
+            io.BytesIO(photo),
+            mimetype=blob.content_type or "application/octet-stream",
+        )
+    else:
+        response = send_from_directory(
+            current_app.config["PROFILE_PHOTO_FOLDER"],
+            os.path.basename(object_key),
+        )
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.route("/likes/<string:strain_name>", methods=["POST"])
