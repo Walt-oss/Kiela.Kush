@@ -1,11 +1,11 @@
-import csv
-import hashlib
 import io
+import json
 import os
 import hmac
 import uuid
 from functools import lru_cache
 from pathlib import Path
+from dataclasses import dataclass
 
 import click
 from dotenv import load_dotenv
@@ -37,6 +37,7 @@ from datetime import datetime
 from PIL import Image, UnidentifiedImageError
 from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
+from sqlalchemy import inspect, text
 
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
@@ -108,55 +109,6 @@ class Users(UserMixin, db.Model):
         self.date_added = datetime.now()
 
 
-class Strain_Data(db.Model):
-    __tablename__ = "Strain_Data"
-
-    strain_name = db.Column("strain_name", db.String(120), primary_key=True)
-    subspecies = db.Column("subspecies", db.String(80))
-    THC_Level = db.Column(db.Integer)
-
-    def __init__(self, strain_name, subspecies, THC_Level):
-        self.strain_name = strain_name
-        self.subspecies = subspecies
-        self.THC_Level = THC_Level
-
-
-class Strain_Feeling_Score(db.Model):
-    __tablename__ = "Strain_Feeling_Score"
-
-    strain_name = db.Column(
-        db.String(120),
-        db.ForeignKey("Strain_Data.strain_name"),
-        primary_key=True,
-    )
-    desired_feeling = db.Column(db.String(80), primary_key=True)
-    score = db.Column(db.Integer, nullable=False)
-
-
-class StrainDatasetImport(db.Model):
-    __tablename__ = "Strain_Dataset_Import"
-
-    source = db.Column(db.String(120), primary_key=True)
-    version = db.Column(db.String(120), nullable=False)
-
-
-profile_liked_strains = db.Table(
-    "Profile_Liked_Strain",
-    db.Column(
-        "profile_id",
-        db.Integer,
-        db.ForeignKey("User_Profile.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    db.Column(
-        "strain_name",
-        db.String(120),
-        db.ForeignKey("Strain_Data.strain_name", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-)
-
-
 class ProfileFavoriteFeeling(db.Model):
     __tablename__ = "Profile_Favorite_Feeling"
 
@@ -187,11 +139,7 @@ class UserProfile(db.Model):
         cascade="all, delete-orphan",
         order_by=ProfileFavoriteFeeling.feeling,
     )
-    liked_strains = db.relationship(
-        Strain_Data,
-        secondary=profile_liked_strains,
-        order_by=Strain_Data.strain_name,
-    )
+    liked_strains = db.Column(db.JSON, nullable=True, default=list)
 
 
 FEELING_ORDER = (
@@ -204,172 +152,116 @@ FEELING_ORDER = (
 )
 DESIRED_FEELINGS = set(FEELING_ORDER)
 
-STRAIN_EFFECT_SYNONYMS = {
-    "euphoric": {"happy", "uplifted"},
-    "relaxed": {"sleepy"},
-    "creative": {"creativity"},
-    "energetic": {"talkative", "uplifted"},
-    "focused": set(),
-    "aroused": {"horny", "tingly"},
-}
-STRAIN_DATASET_PATH = (
-    Path(__file__).resolve().parent
-    / "data"
-    / "strains-kushy_api.2017-11-14.csv"
+STRAIN_CATALOG_PATH = (
+    Path(__file__).resolve().parent / "data" / "strain_scores.json"
 )
-STRAIN_DATASET_SOURCE = "kushy-strains-2017-11-14"
-STRAIN_SCORE_MODEL_VERSION = "effect-labels-v1"
+STRAIN_CATALOG_SCHEMA_VERSION = 1
 VALID_SUBSPECIES = {"Hybrid", "Indica", "Sativa"}
 
 
-STRAIN_SEED_DATA = (
-    ("Gelato", "Hybrid", 20),
-    ("Mimosa", "Hybrid", 23),
-    ("White Runtz", "Hybrid", 22),
-    ("Wedding Cake", "Hybrid", 22),
-    ("Granddaddy Purple", "Indica", 18),
-    ("Northern Lights", "Indica", 18),
-    ("Bubba Kush", "Indica", 17),
-    ("Purple Kush", "Indica", 19),
-    ("Blue Dream", "Sativa", 21),
-    ("Jack Herer", "Sativa", 20),
-    ("Pineapple Express", "Hybrid", 20),
-    ("Strawberry Cough", "Sativa", 18),
-    ("Sour Diesel", "Sativa", 22),
-    ("Tangie", "Sativa", 19),
-    ("Super Lemon Haze", "Sativa", 20),
-    ("Durban Poison", "Sativa", 20),
-    ("Harlequin", "Hybrid", 10),
-    ("ACDC", "Hybrid", 1),
-    ("Cannatonic", "Hybrid", 6),
-    ("Dutch Treat", "Hybrid", 18),
-    ("Afghan Kush", "Indica", 17),
-    ("Purple Punch", "Indica", 20),
-    ("9 Pound Hammer", "Indica", 18),
-    ("Blackberry Kush", "Indica", 18),
-)
+@dataclass(frozen=True)
+class ScoredStrain:
+    id: str
+    name: str
+    subspecies: str | None
+    scores: dict[str, int]
+
+    @property
+    def strain_name(self):
+        return self.name
 
 
-def score_effect_labels(effect_labels):
-    normalized_labels = {
-        label.strip().casefold()
-        for label in effect_labels
-        if label.strip() and label.strip().casefold() != "null"
-    }
-    return {
-        feeling: (
-            10
-            if feeling in normalized_labels
-            else 8
-            if STRAIN_EFFECT_SYNONYMS[feeling] & normalized_labels
-            else 1
+@lru_cache(maxsize=1)
+def load_strain_catalog():
+    catalog = json.loads(STRAIN_CATALOG_PATH.read_text(encoding="utf-8"))
+    if catalog.get("schema_version") != STRAIN_CATALOG_SCHEMA_VERSION:
+        raise RuntimeError("Unsupported strain catalog schema version")
+    if catalog.get("feelings") != list(FEELING_ORDER):
+        raise RuntimeError("Strain catalog feelings do not match the application")
+
+    strains = {}
+    for strain_id, record in catalog.get("strains", {}).items():
+        if not isinstance(record, dict) or record.get("id") != strain_id:
+            raise RuntimeError(f"Invalid strain record: {strain_id}")
+        name = record.get("name")
+        subspecies = record.get("subspecies")
+        scores = record.get("scores")
+        if not isinstance(name, str) or not name:
+            raise RuntimeError(f"Invalid strain name: {strain_id}")
+        if subspecies is not None and subspecies not in VALID_SUBSPECIES:
+            raise RuntimeError(f"Invalid subspecies for strain: {strain_id}")
+        if not isinstance(scores, dict) or set(scores) != DESIRED_FEELINGS:
+            raise RuntimeError(f"Invalid feeling scores for strain: {strain_id}")
+        if any(not isinstance(score, int) or not 0 <= score <= 10 for score in scores.values()):
+            raise RuntimeError(f"Invalid score value for strain: {strain_id}")
+        strains[strain_id] = ScoredStrain(
+            id=strain_id,
+            name=name,
+            subspecies=subspecies,
+            scores=scores,
         )
-        for feeling in FEELING_ORDER
-    }
+    return strains
 
 
-def import_strain_dataset(force=False):
-    dataset_bytes = STRAIN_DATASET_PATH.read_bytes()
-    dataset_version = (
-        f"{hashlib.sha256(dataset_bytes).hexdigest()}:{STRAIN_SCORE_MODEL_VERSION}"
-    )
-    existing_import = db.session.get(StrainDatasetImport, STRAIN_DATASET_SOURCE)
-    if not force and existing_import and existing_import.version == dataset_version:
+def get_strain_by_id(strain_id):
+    return load_strain_catalog().get(strain_id)
+
+
+def get_profile_liked_strains(profile):
+    catalog = load_strain_catalog()
+    return [
+        catalog[strain_id]
+        for strain_id in sorted(profile.liked_strains or [], key=str.casefold)
+        if strain_id in catalog
+    ]
+
+@app.cli.command("migrate-strain-json")
+def migrate_strain_json_command():
+    """Move legacy strain likes to profile JSON and remove old strain tables."""
+    inspector = inspect(db.engine)
+    tables = set(inspector.get_table_names())
+    if "User_Profile" not in tables:
+        print("No profile table found; nothing to migrate.")
         return
 
-    db.session.commit()
-    strains_by_key = {}
-    with STRAIN_DATASET_PATH.open(encoding="utf-8-sig", newline="") as dataset_file:
-        for row in csv.DictReader(dataset_file):
-            name = (row.get("name") or "").strip()
-            if not name or name.casefold() == "null":
-                continue
-
-            key = name.casefold()
-            strain = strains_by_key.setdefault(
-                key,
-                {
-                    "name": name,
-                    "subspecies": None,
-                    "effects": set(),
-                },
-            )
-            subspecies = (row.get("type") or "").strip().title()
-            if subspecies in VALID_SUBSPECIES:
-                strain["subspecies"] = subspecies
-            strain["effects"].update(
-                effect.strip()
-                for effect in (row.get("effects") or "").split(",")
-                if effect.strip() and effect.strip().casefold() != "null"
-            )
-
-    existing_strains = {
-        name.casefold(): name
-        for name in db.session.scalars(db.select(Strain_Data.strain_name))
+    profile_columns = {
+        column["name"] for column in inspector.get_columns("User_Profile")
     }
-    new_strains = [
-        {
-            "strain_name": data["name"],
-            "subspecies": data["subspecies"],
-            "THC_Level": None,
-        }
-        for key, data in strains_by_key.items()
-        if key not in existing_strains
-    ]
-    for batch_start in range(0, len(new_strains), 1000):
-        db.session.execute(
-            db.insert(Strain_Data),
-            new_strains[batch_start : batch_start + 1000],
-        )
+    if "liked_strains" not in profile_columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE User_Profile ADD COLUMN liked_strains JSON")
+            )
 
-    all_strain_names = list(db.session.scalars(db.select(Strain_Data.strain_name)))
-    scores = []
-    for strain_name in all_strain_names:
-        dataset_strain = strains_by_key.get(strain_name.casefold())
-        strain_scores = score_effect_labels(
-            dataset_strain["effects"] if dataset_strain else ()
+    likes_by_profile = {}
+    if "Profile_Liked_Strain" in tables:
+        legacy_likes = db.session.execute(
+            text("SELECT profile_id, strain_name FROM Profile_Liked_Strain")
         )
-        scores.extend(
-            {
-                "strain_name": strain_name,
-                "desired_feeling": feeling,
-                "score": strain_scores[feeling],
-            }
-            for feeling in FEELING_ORDER
-        )
+        for profile_id, strain_id in legacy_likes:
+            likes_by_profile.setdefault(profile_id, set()).add(strain_id)
 
-    db.session.query(Strain_Feeling_Score).delete(synchronize_session=False)
-    for batch_start in range(0, len(scores), 1000):
-        db.session.execute(
-            db.insert(Strain_Feeling_Score),
-            scores[batch_start : batch_start + 1000],
-        )
-
-    if existing_import is None:
-        existing_import = StrainDatasetImport(source=STRAIN_DATASET_SOURCE)
-        db.session.add(existing_import)
-    existing_import.version = dataset_version
+    for profile in UserProfile.query.all():
+        liked_strains = set(profile.liked_strains or [])
+        liked_strains.update(likes_by_profile.get(profile.id, set()))
+        profile.liked_strains = sorted(liked_strains, key=str.casefold)
     db.session.commit()
 
+    with db.engine.begin() as connection:
+        for table_name in (
+            "Profile_Liked_Strain",
+            "Strain_Feeling_Score",
+            "Strain_Dataset_Import",
+            "Strain_Data",
+        ):
+            if table_name in tables:
+                connection.execute(text(f"DROP TABLE {table_name}"))
 
-@app.cli.command("seed-strains")
-@click.option("--force", is_flag=True, help="Rebuild all scores using the current mapping.")
-def seed_strains_command(force):
-    """Import the licensed strain catalog and regenerate all feeling scores."""
-    import_strain_dataset(force=force)
-    strain_count = db.session.query(Strain_Data).count()
-    score_count = db.session.query(Strain_Feeling_Score).count()
-    print(f"Imported {strain_count} strains and {score_count} feeling scores.")
+    print("Migrated profile likes and removed legacy strain tables.")
 
 
 with app.app_context():
     db.create_all()
-    for strain_name, subspecies, thc_level in STRAIN_SEED_DATA:
-        if db.session.get(Strain_Data, strain_name) is None:
-            db.session.add(Strain_Data(strain_name, subspecies, thc_level))
-    db.session.flush()
-    db.session.commit()
-
     db.session.execute(
         db.update(Users)
         .where(Users.desired_feeling == "sleepy")
@@ -493,39 +385,26 @@ def get_strain_recommendations(
     if desired_feeling not in DESIRED_FEELINGS:
         return []
 
-    query = (
-        db.session.query(Strain_Data, Strain_Feeling_Score.score)
-        .join(Strain_Feeling_Score)
-        .filter(Strain_Feeling_Score.desired_feeling == desired_feeling)
-    )
-    if name_query:
-        escaped_query = (
-            name_query.replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-        )
-        exact_match = Strain_Data.strain_name.ilike(
-            escaped_query, escape="\\"
-        )
-        prefix_match = Strain_Data.strain_name.ilike(
-            f"{escaped_query}%", escape="\\"
-        )
-        query = query.filter(
-            Strain_Data.strain_name.ilike(f"%{escaped_query}%", escape="\\")
-        )
-        query = query.order_by(
-            exact_match.desc(),
-            prefix_match.desc(),
-            Strain_Feeling_Score.score.desc(),
-            Strain_Data.strain_name.asc(),
-        )
-    else:
-        query = query.order_by(
-            Strain_Feeling_Score.score.desc(),
-            Strain_Data.strain_name.asc(),
+    normalized_query = name_query.casefold()
+    recommendations = []
+    for strain in load_strain_catalog().values():
+        normalized_name = strain.name.casefold()
+        if normalized_query and normalized_query not in normalized_name:
+            continue
+        recommendations.append(
+            (strain, strain.scores[desired_feeling])
         )
 
-    return query.offset(offset).limit(limit).all()
+    recommendations.sort(
+        key=lambda recommendation: (
+            not normalized_query
+            or recommendation[0].name.casefold() != normalized_query,
+            not recommendation[0].name.casefold().startswith(normalized_query),
+            -recommendation[1],
+            recommendation[0].name.casefold(),
+        )
+    )
+    return recommendations[offset : offset + limit]
 
 
 def get_requested_feeling():
@@ -560,7 +439,7 @@ def home():
         search_query=search_query,
         strains=strain_page[:STRAIN_PAGE_SIZE],
         has_more_strains=len(strain_page) > STRAIN_PAGE_SIZE,
-        liked_strain_names={strain.strain_name for strain in profile.liked_strains},
+        liked_strain_names=set(profile.liked_strains or []),
     )
 
 
@@ -586,9 +465,7 @@ def home_strains():
         html=render_template(
             "_strain_cards.html",
             strains=strains,
-            liked_strain_names={
-                strain.strain_name for strain in profile.liked_strains
-            },
+            liked_strain_names=set(profile.liked_strains or []),
         ),
         has_more=has_more,
         count=len(strains),
@@ -654,6 +531,7 @@ def profile():
         "profile.html",
         user=current_user,
         profile=user_profile,
+        liked_strains=get_profile_liked_strains(user_profile),
         favorite_feelings={
             entry.feeling for entry in user_profile.favorite_feelings
         },
@@ -717,17 +595,18 @@ def profile_photo():
 @app.route("/likes/<string:strain_name>", methods=["POST"])
 @login_required
 def toggle_strain_like(strain_name):
-    strain = db.session.get(Strain_Data, strain_name)
-    if strain is None:
+    if get_strain_by_id(strain_name) is None:
         abort(404)
 
     user_profile = get_or_create_profile(current_user)
-    if strain in user_profile.liked_strains:
-        user_profile.liked_strains.remove(strain)
+    liked_strains = set(user_profile.liked_strains or [])
+    if strain_name in liked_strains:
+        liked_strains.remove(strain_name)
         liked = False
     else:
-        user_profile.liked_strains.append(strain)
+        liked_strains.add(strain_name)
         liked = True
+    user_profile.liked_strains = sorted(liked_strains, key=str.casefold)
     db.session.commit()
     if request.accept_mimetypes.best == "application/json":
         return jsonify(liked=liked)

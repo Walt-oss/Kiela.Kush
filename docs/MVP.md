@@ -59,13 +59,15 @@ An AI-powered web app that collects basic user details (name, location, email, d
 
 ## Strain dataset and feeling scores
 
-The strain catalog is imported from the MIT-licensed [Kushy cannabis dataset](https://github.com/kushyapp/cannabis-dataset), using its [2017 strain CSV](../data/strains-kushy_api.2017-11-14.csv). The license is included at `data/KUSHY_DATASET_LICENSE`. Run `python -m flask --app Main seed-strains` once after installing the application. After changing the effect mapping, run `python -m flask --app Main seed-strains --force` to rebuild scores; source CSV changes are detected automatically.
+The scored strain catalog is stored in [`data/strain_scores.json`](../data/strain_scores.json). Each strain has an ID, name, subspecies, and score for every supported feeling. The current JSON was exported from the existing local database; its provenance metadata records that it originated from the former Kushy dataset import. Replace those records with reviewed in-house data before treating the catalog as in-house content. The JSON catalog is read-only at runtime and shipped in the container image.
+
+Profile likes are stored as strain IDs in the `User_Profile.liked_strains` JSON column. For an existing database, back it up and run `python -m flask --app Main migrate-strain-json` once against the same database used by the app. This copies existing likes into profile JSON and removes the legacy strain tables.
 
 Each strain receives one score per feeling: euphoric, relaxed, creative, energetic, focused, and aroused. Scores are heuristic mappings of the dataset's effect labels, not measured outcomes: a direct label match scores 10, a configured synonym scores 8, and an unmatched or missing effect scores 1. The synonym mappings are maintained in `Main.py`. The dataset and scoring version are recorded in the database so the import runs once per version.
 
 ## Minimal Run Checklist
 1. Create a virtualenv and install dependencies from `requirements.txt`.
-2. Run `python -m flask --app Main seed-strains` to import the strain catalog and create its feeling scores.
+2. Verify that `data/strain_scores.json` contains the production strain catalog and a score for every supported feeling.
 3. Start app: `python Main.py` and test registration, recommendations, and profiles.
 
 ## Security & Compliance Notes

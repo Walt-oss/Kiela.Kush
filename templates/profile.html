@@ -105,9 +105,9 @@
 
     <section>
       <h2>Previously liked strains</h2>
-      {% if profile.liked_strains %}
+      {% if liked_strains %}
       <ul class="strain-list">
-        {% for strain in profile.liked_strains %}
+        {% for strain in liked_strains %}
         <li>{{ strain.strain_name }} <span class="muted">({{ strain.subspecies }})</span></li>
         {% endfor %}
       </ul>
