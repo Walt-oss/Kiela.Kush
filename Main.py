@@ -54,7 +54,7 @@ if not secret_key:
 app.config.update(
     SQLALCHEMY_DATABASE_URI=database_url,
     SECRET_KEY=secret_key,
-    PROFILE_PHOTO_BUCKET=os.getenv("customer-profile-photos") or None,
+    PROFILE_PHOTO_BUCKET=os.getenv("PROFILE_PHOTO_BUCKET") or None,
     PROFILE_PHOTO_FOLDER=os.getenv(
         "PROFILE_PHOTO_LOCAL_DIR",
         os.path.join(app.instance_path, "profile_photos"),
