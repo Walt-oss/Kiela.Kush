@@ -33,19 +33,45 @@ from flask_login import (
     logout_user,
 )
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
 from PIL import Image, UnidentifiedImageError
 from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
-from sqlalchemy import inspect, text
+from sqlalchemy import Computed, MetaData, Table, event, inspect, select
+from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
 
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
 
 app = Flask(__name__)
 database_url = os.getenv("DATABASE_URL")
+cloud_sql_connection_name = os.getenv("CLOUD_SQL_CONNECTION_NAME")
+if (
+    not database_url
+    and os.getenv("K_SERVICE")
+    and cloud_sql_connection_name
+):
+    db_name = os.getenv("DB_NAME")
+    db_user = os.getenv("DB_USER")
+    db_password = os.getenv("DB_PASSWORD")
+    if not all((db_name, db_user, db_password)):
+        raise RuntimeError(
+            "DB_NAME, DB_USER, and DB_PASSWORD must be set when using Cloud SQL"
+        )
+    database_url = URL.create(
+        "mysql+pymysql",
+        username=db_user,
+        password=db_password,
+        database=db_name,
+        query={
+            "unix_socket": f"/cloudsql/{cloud_sql_connection_name}",
+        },
+    )
 if not database_url:
-    raise RuntimeError("DATABASE_URL must be set in the environment or .env file")
+    raise RuntimeError(
+        "Set DATABASE_URL, or configure CLOUD_SQL_CONNECTION_NAME, DB_NAME, "
+        "DB_USER, and DB_PASSWORD on Cloud Run"
+    )
 
 secret_key = os.getenv("SECRET_KEY")
 if not secret_key:
@@ -86,60 +112,111 @@ db = SQLAlchemy(app)
 
 
 class Users(UserMixin, db.Model):
-    __tablename__ = "User-Data"
+    __tablename__ = "users"
 
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column("name", db.String(120))
-    email = db.Column("email", db.String(200))
-    password = db.Column("password", db.String(200))
-    date_added = db.Column(db.DateTime)
-    desired_feeling = db.Column("desired_feeling", db.String(80))
-    profile = db.relationship(
-        "UserProfile",
+    id = db.Column(
+        db.BigInteger().with_variant(db.Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    user_data = db.Column(db.JSON, nullable=False)
+    email = db.Column(
+        db.String(254),
+        Computed(
+            "JSON_UNQUOTE(JSON_EXTRACT(user_data, '$.email'))",
+            persisted=True,
+        ),
+        nullable=False,
+        unique=True,
+    )
+    photo = db.relationship(
+        "UserProfilePhoto",
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan",
     )
 
-    def __init__(self, name, email, password, desired_feeling):
-        self.name = name
-        self.email = email
-        self.password = password
-        self.desired_feeling = desired_feeling
-        self.date_added = datetime.now()
+    def __init__(self, user_data):
+        self.user_data = user_data
+
+    def _get_value(self, key, default=None):
+        return (self.user_data or {}).get(key, default)
+
+    def _set_value(self, key, value):
+        updated_data = dict(self.user_data or {})
+        updated_data[key] = value
+        self.user_data = updated_data
+
+    @property
+    def name(self):
+        return self._get_value("full_name", "")
+
+    @name.setter
+    def name(self, value):
+        self._set_value("full_name", value)
+
+    @property
+    def password(self):
+        return self._get_value("password_hash", "")
+
+    @password.setter
+    def password(self, value):
+        self._set_value("password_hash", value)
+
+    @property
+    def desired_feeling(self):
+        return self._get_value("desired_feeling", "")
+
+    @desired_feeling.setter
+    def desired_feeling(self, value):
+        self._set_value("desired_feeling", value)
+
+    @property
+    def favorite_feelings(self):
+        return list(self._get_value("favorite_feelings", []))
+
+    @favorite_feelings.setter
+    def favorite_feelings(self, values):
+        self._set_value("favorite_feelings", list(values))
+
+    @property
+    def liked_strains(self):
+        return list(self._get_value("liked_strains", []))
+
+    @liked_strains.setter
+    def liked_strains(self, values):
+        self._set_value("liked_strains", list(values))
+
+    @property
+    def profile_photo(self):
+        return self.photo.object_key if self.photo else None
+
+    @profile_photo.setter
+    def profile_photo(self, value):
+        if value is None:
+            self.photo = None
+        elif self.photo is None:
+            self.photo = UserProfilePhoto(object_key=value)
+        else:
+            self.photo.object_key = value
+
+    @property
+    def profile(self):
+        return self
 
 
-class ProfileFavoriteFeeling(db.Model):
-    __tablename__ = "Profile_Favorite_Feeling"
-
-    profile_id = db.Column(
-        db.Integer,
-        db.ForeignKey("User_Profile.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    feeling = db.Column(db.String(80), primary_key=True)
-    profile = db.relationship("UserProfile", back_populates="favorite_feelings")
-
-
-class UserProfile(db.Model):
-    __tablename__ = "User_Profile"
+class UserProfilePhoto(db.Model):
+    __tablename__ = "user_profile_photos"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
-        db.Integer,
-        db.ForeignKey("User-Data.id", ondelete="CASCADE"),
+        db.BigInteger().with_variant(db.Integer, "sqlite"),
+        db.ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         unique=True,
     )
-    profile_photo = db.Column(db.String(255))
-    user = db.relationship("Users", back_populates="profile")
-    favorite_feelings = db.relationship(
-        ProfileFavoriteFeeling,
-        back_populates="profile",
-        cascade="all, delete-orphan",
-        order_by=ProfileFavoriteFeeling.feeling,
-    )
-    liked_strains = db.Column(db.JSON, nullable=True, default=list)
+    object_key = db.Column(db.String(255), nullable=False)
+    user = db.relationship("Users", back_populates="photo")
 
 
 FEELING_ORDER = (
@@ -215,68 +292,132 @@ def get_profile_liked_strains(profile):
         if strain_id in catalog
     ]
 
-@app.cli.command("migrate-strain-json")
-def migrate_strain_json_command():
-    """Move legacy strain likes to profile JSON and remove old strain tables."""
+@app.cli.command("migrate-legacy-users-to-json")
+def migrate_legacy_users_to_json_command():
+    """Copy legacy account and profile data into the users JSON table."""
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())
-    if "User_Profile" not in tables:
-        print("No profile table found; nothing to migrate.")
+    if "User-Data" not in tables:
+        print("No legacy user table found; nothing to migrate.")
         return
 
-    profile_columns = {
-        column["name"] for column in inspector.get_columns("User_Profile")
-    }
-    if "liked_strains" not in profile_columns:
-        with db.engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE User_Profile ADD COLUMN liked_strains JSON")
-            )
+    metadata = MetaData()
+    legacy_users = Table("User-Data", metadata, autoload_with=db.engine)
+    legacy_profiles = (
+        Table("User_Profile", metadata, autoload_with=db.engine)
+        if "User_Profile" in tables
+        else None
+    )
+    legacy_favorites = (
+        Table("Profile_Favorite_Feeling", metadata, autoload_with=db.engine)
+        if "Profile_Favorite_Feeling" in tables
+        else None
+    )
+    legacy_likes = (
+        Table("Profile_Liked_Strain", metadata, autoload_with=db.engine)
+        if "Profile_Liked_Strain" in tables
+        else None
+    )
 
-    likes_by_profile = {}
-    if "Profile_Liked_Strain" in tables:
-        legacy_likes = db.session.execute(
-            text("SELECT profile_id, strain_name FROM Profile_Liked_Strain")
+    with db.engine.connect() as connection:
+        user_rows = connection.execute(select(legacy_users)).mappings().all()
+        profile_rows = (
+            connection.execute(select(legacy_profiles)).mappings().all()
+            if legacy_profiles is not None
+            else []
         )
-        for profile_id, strain_id in legacy_likes:
-            likes_by_profile.setdefault(profile_id, set()).add(strain_id)
+        favorite_rows = (
+            connection.execute(select(legacy_favorites)).mappings().all()
+            if legacy_favorites is not None
+            else []
+        )
+        like_rows = (
+            connection.execute(select(legacy_likes)).mappings().all()
+            if legacy_likes is not None
+            else []
+        )
 
-    for profile in UserProfile.query.all():
-        liked_strains = set(profile.liked_strains or [])
-        liked_strains.update(likes_by_profile.get(profile.id, set()))
-        profile.liked_strains = sorted(liked_strains, key=str.casefold)
+    profiles_by_user = {row["user_id"]: row for row in profile_rows}
+    favorites_by_profile = {}
+    for row in favorite_rows:
+        favorites_by_profile.setdefault(row["profile_id"], set()).add(
+            row["feeling"]
+        )
+    likes_by_profile = {}
+    for row in like_rows:
+        likes_by_profile.setdefault(row["profile_id"], set()).add(
+            row["strain_name"]
+        )
+
+    for user in Users.query.all():
+        user_data = dict(user.user_data or {})
+        photo_key = user_data.pop("profile_photo_object_key", None)
+        user_data.pop("profile_photo", None)
+        if photo_key and not user.profile_photo:
+            user.profile_photo = photo_key
+        if user_data != user.user_data:
+            user.user_data = user_data
+
+    migrated = 0
+    for row in user_rows:
+        email = (row["email"] or "").strip().casefold()
+        if not email or Users.query.filter_by(email=email).first():
+            continue
+
+        profile = profiles_by_user.get(row["id"], {})
+        desired_feeling = row["desired_feeling"] or ""
+        if desired_feeling == "sleepy":
+            desired_feeling = "aroused"
+        favorite_feelings = favorites_by_profile.get(profile.get("id"), set())
+        favorite_feelings = {
+            "aroused" if feeling == "sleepy" else feeling
+            for feeling in favorite_feelings
+        }
+        if not favorite_feelings and desired_feeling in DESIRED_FEELINGS:
+            favorite_feelings.add(desired_feeling)
+
+        liked_strains = set(profile.get("liked_strains") or [])
+        liked_strains.update(likes_by_profile.get(profile.get("id"), set()))
+        user = Users(
+            user_data={
+                "full_name": row["name"] or "",
+                "email": email,
+                "password_hash": row["password"] or "",
+                "desired_feeling": desired_feeling,
+                "favorite_feelings": sorted(favorite_feelings),
+                "liked_strains": sorted(liked_strains, key=str.casefold),
+            }
+        )
+        user.profile_photo = profile.get("profile_photo")
+        db.session.add(user)
+        migrated += 1
+
     db.session.commit()
-
-    with db.engine.begin() as connection:
-        for table_name in (
-            "Profile_Liked_Strain",
-            "Strain_Feeling_Score",
-            "Strain_Dataset_Import",
-            "Strain_Data",
-        ):
-            if table_name in tables:
-                connection.execute(text(f"DROP TABLE {table_name}"))
-
-    print("Migrated profile likes and removed legacy strain tables.")
+    print(f"Copied {migrated} legacy users; legacy tables were left unchanged.")
 
 
 with app.app_context():
+    if db.engine.dialect.name == "sqlite":
+        @event.listens_for(db.engine, "connect")
+        def register_json_unquote(connection, connection_record):
+            connection.create_function(
+                "JSON_UNQUOTE",
+                1,
+                lambda value: value,
+                deterministic=True,
+            )
+
     db.create_all()
-    db.session.execute(
-        db.update(Users)
-        .where(Users.desired_feeling == "sleepy")
-        .values(desired_feeling="aroused")
-    )
-    legacy_favorites = ProfileFavoriteFeeling.query.filter_by(feeling="sleepy").all()
-    for favorite in legacy_favorites:
-        existing_aroused = ProfileFavoriteFeeling.query.filter_by(
-            profile_id=favorite.profile_id,
-            feeling="aroused",
-        ).first()
-        if existing_aroused:
-            db.session.delete(favorite)
-        else:
-            favorite.feeling = "aroused"
+    for user in Users.query.all():
+        if user.desired_feeling == "sleepy":
+            user.desired_feeling = "aroused"
+        if "sleepy" in user.favorite_feelings:
+            user.favorite_feelings = sorted(
+                {
+                    "aroused" if feeling == "sleepy" else feeling
+                    for feeling in user.favorite_feelings
+                }
+            )
     db.session.commit()
 
 
@@ -305,21 +446,8 @@ def load_user(user_id):
 
 def get_or_create_profile(user):
     profile = user.profile
-    if profile is None:
-        profile = UserProfile(user=user)
-        if user.desired_feeling in DESIRED_FEELINGS:
-            profile.favorite_feelings.append(
-                ProfileFavoriteFeeling(feeling=user.desired_feeling)
-            )
-        db.session.add(profile)
-        db.session.commit()
-    elif (
-        not profile.favorite_feelings
-        and user.desired_feeling in DESIRED_FEELINGS
-    ):
-        profile.favorite_feelings.append(
-            ProfileFavoriteFeeling(feeling=user.desired_feeling)
-        )
+    if not profile.favorite_feelings and user.desired_feeling in DESIRED_FEELINGS:
+        profile.favorite_feelings = [user.desired_feeling]
         db.session.commit()
     return profile
 
@@ -506,11 +634,7 @@ def profile():
 
         if error is None:
             previous_photo = user_profile.profile_photo
-            user_profile.favorite_feelings.clear()
-            user_profile.favorite_feelings.extend(
-                ProfileFavoriteFeeling(feeling=feeling)
-                for feeling in sorted(favorite_feelings)
-            )
+            user_profile.favorite_feelings = sorted(favorite_feelings)
 
             if extension:
                 filename = f"{uuid.uuid4().hex}{extension}"
@@ -532,9 +656,7 @@ def profile():
         user=current_user,
         profile=user_profile,
         liked_strains=get_profile_liked_strains(user_profile),
-        favorite_feelings={
-            entry.feeling for entry in user_profile.favorite_feelings
-        },
+        favorite_feelings=set(user_profile.favorite_feelings),
         feelings=FEELING_ORDER,
         error=error,
     )
@@ -616,7 +738,7 @@ def toggle_strain_like(strain_name):
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        email = request.form.get("email", "").strip()
+        email = request.form.get("email", "").strip().casefold()
         password = request.form.get("password", "")
         user = Users.query.filter_by(email=email).first()
 
@@ -637,7 +759,7 @@ def register():
     if request.method == "POST":
         data = request.form
         name = data.get("name", "").strip()
-        email = data.get("email", "").strip()
+        email = data.get("email", "").strip().casefold()
         password = data.get("password", "").strip()
         desired_feeling = data.get("desired_feeling", "").strip()
 
@@ -649,20 +771,29 @@ def register():
             return render_template(
                 "register.html", mode="register", error="Select a valid desired feeling"
             )
+        if Users.query.filter_by(email=email).first():
+            return render_template(
+                "register.html", mode="register", error="Email already registered"
+            )
 
         user = Users(
-            name,
-            email,
-            generate_password_hash(password),
-            desired_feeling,
-        )
-        profile = UserProfile(user=user)
-        profile.favorite_feelings.append(
-            ProfileFavoriteFeeling(feeling=desired_feeling)
+            user_data={
+                "full_name": name,
+                "email": email,
+                "password_hash": generate_password_hash(password),
+                "desired_feeling": desired_feeling,
+                "favorite_feelings": [desired_feeling],
+                "liked_strains": [],
+            }
         )
         db.session.add(user)
-        db.session.add(profile)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            return render_template(
+                "register.html", mode="register", error="Email already registered"
+            )
         session.clear()
         login_user(user)
         return redirect(url_for("home"))
