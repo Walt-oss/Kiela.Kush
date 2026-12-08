@@ -6,6 +6,8 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 from dataclasses import dataclass
+import pymongo
+from pymongo import MongoClient
 
 import click
 from dotenv import load_dotenv
@@ -76,6 +78,10 @@ if not database_url:
 secret_key = os.getenv("SECRET_KEY")
 if not secret_key:
     raise RuntimeError("SECRET_KEY must be set in the environment or .env file")
+
+cluster = MongoClient(os.getenv("MONGO_URI"))
+db = cluster["User-Data"]
+collection = db["User-Data"]
 
 app.config.update(
     SQLALCHEMY_DATABASE_URI=database_url,
