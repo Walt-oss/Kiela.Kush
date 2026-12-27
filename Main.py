@@ -34,6 +34,8 @@ from sqlalchemy import MetaData, Table, create_engine, inspect, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
+
+
 load_dotenv(Path(__file__).resolve().with_name(".env"))
 
 app = Flask(__name__)
