@@ -1,28 +1,22 @@
-import io
+import hmac
 import json
 import os
-import hmac
-import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from dataclasses import dataclass
-import pymongo
-from pymongo import MongoClient
 
 import click
+from bson import ObjectId
+from bson.errors import InvalidId
 from dotenv import load_dotenv
-from google.api_core.exceptions import NotFound
-from google.cloud import storage
 from flask import (
     Flask,
     abort,
-    current_app,
     jsonify,
     redirect,
     render_template,
     request,
-    send_file,
-    send_from_directory,
     session,
     url_for,
 )
@@ -34,195 +28,61 @@ from flask_login import (
     login_user,
     logout_user,
 )
-from flask_sqlalchemy import SQLAlchemy
-from PIL import Image, UnidentifiedImageError
-from werkzeug.utils import secure_filename
+from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
+from sqlalchemy import MetaData, Table, create_engine, inspect, select
 from werkzeug.security import check_password_hash, generate_password_hash
-from sqlalchemy import Computed, MetaData, Table, event, inspect, select
-from sqlalchemy.engine import URL
-from sqlalchemy.exc import IntegrityError
 
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
 
 app = Flask(__name__)
-database_url = os.getenv("DATABASE_URL")
-cloud_sql_connection_name = os.getenv("CLOUD_SQL_CONNECTION_NAME")
-if (
-    not database_url
-    and os.getenv("K_SERVICE")
-    and cloud_sql_connection_name
-):
-    db_name = os.getenv("DB_NAME")
-    db_user = os.getenv("DB_USER")
-    db_password = os.getenv("DB_PASSWORD")
-    if not all((db_name, db_user, db_password)):
-        raise RuntimeError(
-            "DB_NAME, DB_USER, and DB_PASSWORD must be set when using Cloud SQL"
-        )
-    database_url = URL.create(
-        "mysql+pymysql",
-        username=db_user,
-        password=db_password,
-        database=db_name,
-        query={
-            "unix_socket": f"/cloudsql/{cloud_sql_connection_name}",
-        },
-    )
-if not database_url:
-    raise RuntimeError(
-        "Set DATABASE_URL, or configure CLOUD_SQL_CONNECTION_NAME, DB_NAME, "
-        "DB_USER, and DB_PASSWORD on Cloud Run"
-    )
-
 secret_key = os.getenv("SECRET_KEY")
 if not secret_key:
     raise RuntimeError("SECRET_KEY must be set in the environment or .env file")
 
-cluster = MongoClient(os.getenv("MONGO_URI"))
-db = cluster["User-Data"]
-collection = db["User-Data"]
+mongo_uri = os.getenv("MONGO_URI")
+if not mongo_uri:
+    raise RuntimeError("MONGO_URI must be set in the environment or .env file")
 
-app.config.update(
-    SQLALCHEMY_DATABASE_URI=database_url,
-    SECRET_KEY=secret_key,
-    PROFILE_PHOTO_BUCKET=os.getenv("PROFILE_PHOTO_BUCKET") or None,
-    PROFILE_PHOTO_FOLDER=os.getenv(
-        "PROFILE_PHOTO_LOCAL_DIR",
-        os.path.join(app.instance_path, "profile_photos"),
-    ),
-    MAX_CONTENT_LENGTH=int(os.getenv("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))),
-)
-if os.getenv("K_SERVICE") and not app.config["PROFILE_PHOTO_BUCKET"]:
-    raise RuntimeError("PROFILE_PHOTO_BUCKET must be set when running on Cloud Run")
+cluster = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
+mongo_db = cluster["User-Data"]
+user_collection = mongo_db["User-Data"]
+strain_collection = mongo_db["Strain-Data"]
 
-ALLOWED_PROFILE_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
-PROFILE_PHOTO_FORMATS = {
-    ".jpg": "JPEG",
-    ".jpeg": "JPEG",
-    ".png": "PNG",
-    ".webp": "WEBP",
-}
-PROFILE_PHOTO_MIME_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-}
+
+app.config.update(SECRET_KEY=secret_key)
 
 login_manager = LoginManager()
 login_manager.login_view = "login"
 login_manager.init_app(app)
 
-db = SQLAlchemy(app)
+
+class UserProfile:
+    def __init__(self, data=None):
+        data = data or {}
+        self.favorite_feelings = list(data.get("favorite_feelings") or [])
+        self.liked_strains = list(data.get("liked_strains") or [])
 
 
-class Users(UserMixin, db.Model):
-    __tablename__ = "users"
+class User(UserMixin):
+    def __init__(self, document):
+        self.document = document
+        self.id = document["_id"]
+        self.name = document.get("name")
+        self.email = document.get("email")
+        self.password = document.get("password")
+        self.date_added = document.get("date_added")
+        self.desired_feeling = document.get("desired_feeling")
+        self.profile = UserProfile(document.get("profile"))
 
-    id = db.Column(
-        db.BigInteger().with_variant(db.Integer, "sqlite"),
-        primary_key=True,
-        autoincrement=True,
-    )
-    user_data = db.Column(db.JSON, nullable=False)
-    email = db.Column(
-        db.String(254),
-        Computed(
-            "JSON_UNQUOTE(JSON_EXTRACT(user_data, '$.email'))",
-            persisted=True,
-        ),
-        nullable=False,
-        unique=True,
-    )
-    photo = db.relationship(
-        "UserProfilePhoto",
-        back_populates="user",
-        uselist=False,
-        cascade="all, delete-orphan",
-    )
-
-    def __init__(self, user_data):
-        self.user_data = user_data
-
-    def _get_value(self, key, default=None):
-        return (self.user_data or {}).get(key, default)
-
-    def _set_value(self, key, value):
-        updated_data = dict(self.user_data or {})
-        updated_data[key] = value
-        self.user_data = updated_data
-
-    @property
-    def name(self):
-        return self._get_value("full_name", "")
-
-    @name.setter
-    def name(self, value):
-        self._set_value("full_name", value)
-
-    @property
-    def password(self):
-        return self._get_value("password_hash", "")
-
-    @password.setter
-    def password(self, value):
-        self._set_value("password_hash", value)
-
-    @property
-    def desired_feeling(self):
-        return self._get_value("desired_feeling", "")
-
-    @desired_feeling.setter
-    def desired_feeling(self, value):
-        self._set_value("desired_feeling", value)
-
-    @property
-    def favorite_feelings(self):
-        return list(self._get_value("favorite_feelings", []))
-
-    @favorite_feelings.setter
-    def favorite_feelings(self, values):
-        self._set_value("favorite_feelings", list(values))
-
-    @property
-    def liked_strains(self):
-        return list(self._get_value("liked_strains", []))
-
-    @liked_strains.setter
-    def liked_strains(self, values):
-        self._set_value("liked_strains", list(values))
-
-    @property
-    def profile_photo(self):
-        return self.photo.object_key if self.photo else None
-
-    @profile_photo.setter
-    def profile_photo(self, value):
-        if value is None:
-            self.photo = None
-        elif self.photo is None:
-            self.photo = UserProfilePhoto(object_key=value)
-        else:
-            self.photo.object_key = value
-
-    @property
-    def profile(self):
-        return self
+    def get_id(self):
+        return str(self.id)
 
 
-class UserProfilePhoto(db.Model):
-    __tablename__ = "user_profile_photos"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.BigInteger().with_variant(db.Integer, "sqlite"),
-        db.ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        unique=True,
-    )
-    object_key = db.Column(db.String(255), nullable=False)
-    user = db.relationship("Users", back_populates="photo")
+@lru_cache(maxsize=1)
+def ensure_user_indexes():
+    user_collection.create_index("email", unique=True)
 
 
 FEELING_ORDER = (
@@ -235,9 +95,7 @@ FEELING_ORDER = (
 )
 DESIRED_FEELINGS = set(FEELING_ORDER)
 
-STRAIN_CATALOG_PATH = (
-    Path(__file__).resolve().parent / "data" / "strain_scores.json"
-)
+STRAIN_CATALOG_PATH = Path(__file__).resolve().parent / "data" / "strain_scores.json"
 STRAIN_CATALOG_SCHEMA_VERSION = 1
 VALID_SUBSPECIES = {"Hybrid", "Indica", "Sativa"}
 
@@ -254,17 +112,15 @@ class ScoredStrain:
         return self.name
 
 
-@lru_cache(maxsize=1)
-def load_strain_catalog():
-    catalog = json.loads(STRAIN_CATALOG_PATH.read_text(encoding="utf-8"))
-    if catalog.get("schema_version") != STRAIN_CATALOG_SCHEMA_VERSION:
-        raise RuntimeError("Unsupported strain catalog schema version")
-    if catalog.get("feelings") != list(FEELING_ORDER):
-        raise RuntimeError("Strain catalog feelings do not match the application")
-
+def validate_strain_records(records):
     strains = {}
-    for strain_id, record in catalog.get("strains", {}).items():
-        if not isinstance(record, dict) or record.get("id") != strain_id:
+    for record in records:
+        if not isinstance(record, dict):
+            raise RuntimeError("Invalid strain record")
+        strain_id = record.get("id") or record.get("_id")
+        if not isinstance(strain_id, str):
+            raise RuntimeError("Invalid strain record")
+        if record.get("id", strain_id) != strain_id:
             raise RuntimeError(f"Invalid strain record: {strain_id}")
         name = record.get("name")
         subspecies = record.get("subspecies")
@@ -275,7 +131,10 @@ def load_strain_catalog():
             raise RuntimeError(f"Invalid subspecies for strain: {strain_id}")
         if not isinstance(scores, dict) or set(scores) != DESIRED_FEELINGS:
             raise RuntimeError(f"Invalid feeling scores for strain: {strain_id}")
-        if any(not isinstance(score, int) or not 0 <= score <= 10 for score in scores.values()):
+        if any(
+            not isinstance(score, int) or not 0 <= score <= 10
+            for score in scores.values()
+        ):
             raise RuntimeError(f"Invalid score value for strain: {strain_id}")
         strains[strain_id] = ScoredStrain(
             id=strain_id,
@@ -284,6 +143,47 @@ def load_strain_catalog():
             scores=scores,
         )
     return strains
+
+
+def read_strain_catalog_file():
+    catalog = json.loads(STRAIN_CATALOG_PATH.read_text(encoding="utf-8"))
+    if catalog.get("schema_version") != STRAIN_CATALOG_SCHEMA_VERSION:
+        raise RuntimeError("Unsupported strain catalog schema version")
+    if catalog.get("feelings") != list(FEELING_ORDER):
+        raise RuntimeError("Strain catalog feelings do not match the application")
+    strains = catalog.get("strains", {})
+    records = []
+    for strain_id, record in strains.items():
+        if not isinstance(record, dict) or record.get("id") != strain_id:
+            raise RuntimeError(f"Invalid strain record: {strain_id}")
+        records.append(record)
+    validate_strain_records(records)
+    return records
+
+
+@lru_cache(maxsize=1)
+def load_strain_catalog():
+    records = list(strain_collection.find({}))
+    if not records:
+        raise RuntimeError(
+            "The Strain-Data collection is empty; run `flask --app Main "
+            "seed-strains` to import the strain catalog."
+        )
+    return validate_strain_records(records)
+
+
+def seed_strain_catalog():
+    inserted_strains = 0
+    for record in read_strain_catalog_file():
+        result = strain_collection.update_one(
+            {"_id": record["id"]},
+            {"$setOnInsert": record},
+            upsert=True,
+        )
+        if result.upserted_id is not None:
+            inserted_strains += 1
+    load_strain_catalog.cache_clear()
+    return inserted_strains
 
 
 def get_strain_by_id(strain_id):
@@ -298,133 +198,143 @@ def get_profile_liked_strains(profile):
         if strain_id in catalog
     ]
 
-@app.cli.command("migrate-legacy-users-to-json")
-def migrate_legacy_users_to_json_command():
-    """Copy legacy account and profile data into the users JSON table."""
-    inspector = inspect(db.engine)
-    tables = set(inspector.get_table_names())
-    if "User-Data" not in tables:
-        print("No legacy user table found; nothing to migrate.")
-        return
 
-    metadata = MetaData()
-    legacy_users = Table("User-Data", metadata, autoload_with=db.engine)
-    legacy_profiles = (
-        Table("User_Profile", metadata, autoload_with=db.engine)
-        if "User_Profile" in tables
-        else None
-    )
-    legacy_favorites = (
-        Table("Profile_Favorite_Feeling", metadata, autoload_with=db.engine)
-        if "Profile_Favorite_Feeling" in tables
-        else None
-    )
-    legacy_likes = (
-        Table("Profile_Liked_Strain", metadata, autoload_with=db.engine)
-        if "Profile_Liked_Strain" in tables
-        else None
-    )
+def read_legacy_table(connection, inspector, table_name):
+    if table_name not in inspector.get_table_names():
+        return []
+    table = Table(table_name, MetaData(), autoload_with=connection)
+    return [dict(row) for row in connection.execute(select(table)).mappings()]
 
-    with db.engine.connect() as connection:
-        user_rows = connection.execute(select(legacy_users)).mappings().all()
-        profile_rows = (
-            connection.execute(select(legacy_profiles)).mappings().all()
-            if legacy_profiles is not None
-            else []
-        )
-        favorite_rows = (
-            connection.execute(select(legacy_favorites)).mappings().all()
-            if legacy_favorites is not None
-            else []
-        )
-        like_rows = (
-            connection.execute(select(legacy_likes)).mappings().all()
-            if legacy_likes is not None
-            else []
+
+def parse_string_list(value):
+    if isinstance(value, str):
+        value = json.loads(value)
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple, set)):
+        raise RuntimeError("Expected a list in legacy profile data")
+    if any(not isinstance(item, str) for item in value):
+        raise RuntimeError("Legacy profile lists must contain strings")
+    return list(value)
+
+
+@app.cli.command("migrate-to-mongodb")
+def migrate_to_mongodb_command():
+    """Import SQL user data and the strain catalog into MongoDB."""
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise click.ClickException(
+            "DATABASE_URL must point to the legacy SQL database for this import."
         )
 
-    profiles_by_user = {row["user_id"]: row for row in profile_rows}
-    favorites_by_profile = {}
-    for row in favorite_rows:
-        favorites_by_profile.setdefault(row["profile_id"], set()).add(
-            row["feeling"]
-        )
-    likes_by_profile = {}
-    for row in like_rows:
-        likes_by_profile.setdefault(row["profile_id"], set()).add(
-            row["strain_name"]
-        )
+    ensure_user_indexes()
+    source_engine = create_engine(database_url)
+    imported_users = 0
+    existing_users = 0
+    imported_strains = 0
+    try:
+        inspector = inspect(source_engine)
+        with source_engine.connect() as connection:
+            legacy_users = read_legacy_table(connection, inspector, "User-Data")
+            if not legacy_users:
+                if "User-Data" not in inspector.get_table_names():
+                    raise click.ClickException(
+                        "The legacy database does not contain a User-Data table."
+                    )
 
-    for user in Users.query.all():
-        user_data = dict(user.user_data or {})
-        photo_key = user_data.pop("profile_photo_object_key", None)
-        user_data.pop("profile_photo", None)
-        if photo_key and not user.profile_photo:
-            user.profile_photo = photo_key
-        if user_data != user.user_data:
-            user.user_data = user_data
-
-    migrated = 0
-    for row in user_rows:
-        email = (row["email"] or "").strip().casefold()
-        if not email or Users.query.filter_by(email=email).first():
-            continue
-
-        profile = profiles_by_user.get(row["id"], {})
-        desired_feeling = row["desired_feeling"] or ""
-        if desired_feeling == "sleepy":
-            desired_feeling = "aroused"
-        favorite_feelings = favorites_by_profile.get(profile.get("id"), set())
-        favorite_feelings = {
-            "aroused" if feeling == "sleepy" else feeling
-            for feeling in favorite_feelings
-        }
-        if not favorite_feelings and desired_feeling in DESIRED_FEELINGS:
-            favorite_feelings.add(desired_feeling)
-
-        liked_strains = set(profile.get("liked_strains") or [])
-        liked_strains.update(likes_by_profile.get(profile.get("id"), set()))
-        user = Users(
-            user_data={
-                "full_name": row["name"] or "",
-                "email": email,
-                "password_hash": row["password"] or "",
-                "desired_feeling": desired_feeling,
-                "favorite_feelings": sorted(favorite_feelings),
-                "liked_strains": sorted(liked_strains, key=str.casefold),
+            legacy_profiles = read_legacy_table(
+                connection, inspector, "User_Profile"
+            )
+            profile_by_user = {
+                profile["user_id"]: profile for profile in legacy_profiles
             }
-        )
-        user.profile_photo = profile.get("profile_photo")
-        db.session.add(user)
-        migrated += 1
+            profile_id_to_user_id = {
+                profile["id"]: profile["user_id"]
+                for profile in legacy_profiles
+                if profile.get("id") is not None
+            }
 
-    db.session.commit()
-    print(f"Copied {migrated} legacy users; legacy tables were left unchanged.")
+            for favorite in read_legacy_table(
+                connection, inspector, "Profile_Favorite_Feeling"
+            ):
+                user_id = profile_id_to_user_id.get(favorite.get("profile_id"))
+                if user_id in profile_by_user:
+                    profile = profile_by_user[user_id]
+                    profile.setdefault("favorite_feelings", []).append(
+                        favorite["feeling"]
+                    )
 
-
-with app.app_context():
-    if db.engine.dialect.name == "sqlite":
-        @event.listens_for(db.engine, "connect")
-        def register_json_unquote(connection, connection_record):
-            connection.create_function(
-                "JSON_UNQUOTE",
-                1,
-                lambda value: value,
-                deterministic=True,
+            legacy_likes = read_legacy_table(
+                connection, inspector, "Profile_Liked_Strain"
             )
+            likes_by_user = {}
+            for like in legacy_likes:
+                user_id = profile_id_to_user_id.get(like.get("profile_id"))
+                strain_id = like.get("strain_name") or like.get("strain_id")
+                if user_id is not None and isinstance(strain_id, str) and strain_id:
+                    likes_by_user.setdefault(user_id, set()).add(strain_id)
 
-    db.create_all()
-    for user in Users.query.all():
-        if user.desired_feeling == "sleepy":
-            user.desired_feeling = "aroused"
-        if "sleepy" in user.favorite_feelings:
-            user.favorite_feelings = sorted(
-                {
-                    "aroused" if feeling == "sleepy" else feeling
-                    for feeling in user.favorite_feelings
+            for user in legacy_users:
+                email = user.get("email")
+                if not isinstance(email, str) or not email:
+                    raise click.ClickException(
+                        f"Legacy user {user.get('id')} has no valid email address."
+                    )
+                desired_feeling = user.get("desired_feeling")
+                if desired_feeling == "sleepy":
+                    desired_feeling = "aroused"
+
+                legacy_profile = profile_by_user.get(user.get("id"), {})
+                favorite_feelings = set(
+                    parse_string_list(legacy_profile.get("favorite_feelings"))
+                )
+                profile = {
+                    "favorite_feelings": sorted(
+                        {
+                            "aroused" if feeling == "sleepy" else feeling
+                            for feeling in favorite_feelings
+                        }
+                    ),
+                    "liked_strains": sorted(
+                        set(parse_string_list(legacy_profile.get("liked_strains")))
+                        | likes_by_user.get(user.get("id"), set()),
+                        key=str.casefold,
+                    ),
                 }
-            )
-    db.session.commit()
+                document = {
+                    "name": user.get("name"),
+                    "email": email,
+                    "password": user.get("password"),
+                    "date_added": user.get("date_added"),
+                    "desired_feeling": desired_feeling,
+                    "profile": profile,
+                    "legacy_sql_id": user.get("id"),
+                }
+                result = user_collection.update_one(
+                    {"email": email},
+                    {"$setOnInsert": document},
+                    upsert=True,
+                )
+                if result.upserted_id is None:
+                    existing_users += 1
+                else:
+                    imported_users += 1
+
+        imported_strains = seed_strain_catalog()
+    finally:
+        source_engine.dispose()
+
+    click.echo(
+        f"Imported {imported_users} users and {imported_strains} strains; "
+        f"left {existing_users} existing MongoDB users unchanged."
+    )
+
+
+@app.cli.command("seed-strains")
+def seed_strains_command():
+    """Insert the local strain catalog into MongoDB without changing existing records."""
+    inserted_strains = seed_strain_catalog()
+    click.echo(f"Imported {inserted_strains} strains.")
 
 
 def verify_user_password(user, password):
@@ -436,75 +346,53 @@ def verify_user_password(user, password):
             return False
 
     if hmac.compare_digest(stored_password, password):
-        user.password = generate_password_hash(password)
-        db.session.commit()
+        hashed_password = generate_password_hash(password)
+        user_collection.update_one(
+            {"_id": user.id},
+            {"$set": {"password": hashed_password}},
+        )
+        user.password = hashed_password
+        user.document["password"] = hashed_password
         return True
     return False
+
 
 @login_manager.user_loader
 def load_user(user_id):
     try:
-        user_id = int(user_id)
-    except (TypeError, ValueError):
+        object_id = ObjectId(user_id)
+    except (InvalidId, TypeError):
         return None
-    return db.session.get(Users, user_id)
+    ensure_user_indexes()
+    document = user_collection.find_one({"_id": object_id})
+    return User(document) if document else None
+
+
+def get_user_by_email(email):
+    ensure_user_indexes()
+    document = user_collection.find_one({"email": email})
+    return User(document) if document else None
+
+
+def save_user_profile(user, profile):
+    profile_document = {
+        "favorite_feelings": sorted(set(profile.favorite_feelings)),
+        "liked_strains": sorted(set(profile.liked_strains), key=str.casefold),
+    }
+    user_collection.update_one(
+        {"_id": user.id},
+        {"$set": {"profile": profile_document}},
+    )
+    user.document["profile"] = profile_document
+    user.profile = UserProfile(profile_document)
 
 
 def get_or_create_profile(user):
     profile = user.profile
     if not profile.favorite_feelings and user.desired_feeling in DESIRED_FEELINGS:
         profile.favorite_feelings = [user.desired_feeling]
-        db.session.commit()
-    return profile
-
-
-@lru_cache(maxsize=1)
-def get_storage_client():
-    return storage.Client()
-
-
-def store_profile_photo(upload, filename, content_type):
-    object_key = f"profile-photos/{filename}"
-    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
-    if bucket_name:
-        blob = get_storage_client().bucket(bucket_name).blob(object_key)
-        upload.stream.seek(0)
-        blob.upload_from_file(
-            upload.stream,
-            content_type=content_type,
-            rewind=True,
-        )
-    else:
-        os.makedirs(current_app.config["PROFILE_PHOTO_FOLDER"], exist_ok=True)
-        upload.save(
-            os.path.join(
-                current_app.config["PROFILE_PHOTO_FOLDER"],
-                filename,
-            )
-        )
-    return object_key
-
-
-def remove_profile_photo(object_key):
-    if not object_key:
-        return
-
-    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
-    if bucket_name:
-        try:
-            get_storage_client().bucket(bucket_name).blob(object_key).delete()
-        except NotFound:
-            pass
-        return
-
-    photo_path = os.path.join(
-        current_app.config["PROFILE_PHOTO_FOLDER"],
-        os.path.basename(object_key),
-    )
-    try:
-        os.remove(photo_path)
-    except FileNotFoundError:
-        pass
+        save_user_profile(user, profile)
+    return user.profile
 
 
 STRAIN_PAGE_SIZE = 24
@@ -525,9 +413,7 @@ def get_strain_recommendations(
         normalized_name = strain.name.casefold()
         if normalized_query and normalized_query not in normalized_name:
             continue
-        recommendations.append(
-            (strain, strain.scores[desired_feeling])
-        )
+        recommendations.append((strain, strain.scores[desired_feeling]))
 
     recommendations.sort(
         key=lambda recommendation: (
@@ -614,47 +500,13 @@ def profile():
 
     if request.method == "POST":
         favorite_feelings = set(request.form.getlist("favorite_feelings"))
-        upload = request.files.get("profile_photo")
-        extension = (
-            os.path.splitext(secure_filename(upload.filename))[1].lower()
-            if upload and upload.filename
-            else ""
-        )
-
         if not favorite_feelings:
             error = "Choose at least one favorite feeling."
         elif favorite_feelings - DESIRED_FEELINGS:
             error = "Select only the listed feelings."
-        elif extension and extension not in ALLOWED_PROFILE_PHOTO_EXTENSIONS:
-            error = "Choose a JPG, PNG, or WebP profile photo."
-        elif extension:
-            try:
-                with Image.open(upload.stream) as image:
-                    image.verify()
-                    if image.format != PROFILE_PHOTO_FORMATS[extension]:
-                        error = "The photo contents do not match the selected file type."
-            except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-                error = "Upload a valid JPG, PNG, or WebP image."
-            finally:
-                upload.stream.seek(0)
-
-        if error is None:
-            previous_photo = user_profile.profile_photo
+        else:
             user_profile.favorite_feelings = sorted(favorite_feelings)
-
-            if extension:
-                filename = f"{uuid.uuid4().hex}{extension}"
-                user_profile.profile_photo = store_profile_photo(
-                    upload,
-                    filename,
-                    PROFILE_PHOTO_MIME_TYPES[extension],
-                )
-            elif request.form.get("remove_profile_photo") == "1":
-                user_profile.profile_photo = None
-
-            db.session.commit()
-            if previous_photo != user_profile.profile_photo:
-                remove_profile_photo(previous_photo)
+            save_user_profile(current_user, user_profile)
             return redirect(url_for("profile"))
 
     return render_template(
@@ -662,6 +514,7 @@ def profile():
         user=current_user,
         profile=user_profile,
         liked_strains=get_profile_liked_strains(user_profile),
+        favorite_feelings=set(user_profile.favorite_feelings),
         favorite_feelings=set(user_profile.favorite_feelings),
         feelings=FEELING_ORDER,
         error=error,
@@ -680,44 +533,11 @@ def logout():
 @login_required
 def delete_account():
     user = current_user._get_current_object()
-    user_profile = get_or_create_profile(user)
-    profile_photo = user_profile.profile_photo
-
-    db.session.delete(user)
-    db.session.commit()
+    ensure_user_indexes()
+    user_collection.delete_one({"_id": user.id})
     logout_user()
     session.clear()
-    remove_profile_photo(profile_photo)
     return redirect(url_for("index"))
-
-
-@app.route("/profile/photo")
-@login_required
-def profile_photo():
-    user_profile = get_or_create_profile(current_user)
-    object_key = user_profile.profile_photo
-    if not object_key:
-        abort(404)
-
-    bucket_name = current_app.config["PROFILE_PHOTO_BUCKET"]
-    if bucket_name:
-        blob = get_storage_client().bucket(bucket_name).blob(object_key)
-        try:
-            photo = blob.download_as_bytes()
-        except NotFound:
-            abort(404)
-        response = send_file(
-            io.BytesIO(photo),
-            mimetype=blob.content_type or "application/octet-stream",
-        )
-    else:
-        response = send_from_directory(
-            current_app.config["PROFILE_PHOTO_FOLDER"],
-            os.path.basename(object_key),
-        )
-
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
 
 
 @app.route("/likes/<string:strain_name>", methods=["POST"])
@@ -735,7 +555,7 @@ def toggle_strain_like(strain_name):
         liked_strains.add(strain_name)
         liked = True
     user_profile.liked_strains = sorted(liked_strains, key=str.casefold)
-    db.session.commit()
+    save_user_profile(current_user, user_profile)
     if request.accept_mimetypes.best == "application/json":
         return jsonify(liked=liked)
     return redirect(url_for("home"))
@@ -746,7 +566,7 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().casefold()
         password = request.form.get("password", "")
-        user = Users.query.filter_by(email=email).first()
+        user = get_user_by_email(email)
 
         if user and verify_user_password(user, password):
             session.clear()
@@ -782,29 +602,35 @@ def register():
                 "register.html", mode="register", error="Email already registered"
             )
 
-        user = Users(
-            user_data={
-                "full_name": name,
-                "email": email,
-                "password_hash": generate_password_hash(password),
-                "desired_feeling": desired_feeling,
+        ensure_user_indexes()
+        document = {
+            "name": name,
+            "email": email,
+            "password": generate_password_hash(password),
+            "date_added": datetime.now(),
+            "desired_feeling": desired_feeling,
+            "profile": {
                 "favorite_feelings": [desired_feeling],
                 "liked_strains": [],
-            }
-        )
-        db.session.add(user)
+            },
+        }
         try:
-            db.session.commit()
-        except IntegrityError:
-            db.session.rollback()
+            result = user_collection.insert_one(document)
+        except DuplicateKeyError:
             return render_template(
-                "register.html", mode="register", error="Email already registered"
+                "register.html",
+                mode="register",
+                error="An account with that email already exists",
             )
+
+        user = User({**document, "_id": result.inserted_id})
         session.clear()
         login_user(user)
         return redirect(url_for("home"))
 
-    return render_template("register.html", mode="register", error="All fields required")
+    return render_template(
+        "register.html", mode="register", error="All fields required"
+    )
 
 
 if __name__ == "__main__":

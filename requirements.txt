@@ -1,8 +1,5 @@
 gunicorn
 Flask
-Flask-SQLAlchemy
-PyMySQL
 Flask-Login
-Pillow
-google-cloud-storage
 python-dotenv
+pymongo

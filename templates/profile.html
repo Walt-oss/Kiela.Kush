@@ -31,16 +31,8 @@
       background: #211a2b;
     }
     h1, h2 { margin-top: 0; }
-    .avatar {
-      width: 120px;
-      height: 120px;
-      border-radius: 50%;
-      object-fit: cover;
-      background: #382b49;
-    }
     .feelings { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; }
     .feeling { display: flex; gap: .5rem; align-items: center; }
-    input[type="file"] { display: block; margin: .75rem 0; }
     button {
       border: 0;
       border-radius: .6rem;
@@ -66,23 +58,7 @@
     <h1>{{ user.name }}</h1>
 
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <form action="{{ url_for('profile') }}" method="post" enctype="multipart/form-data">
-      <section>
-        <h2>Profile photo</h2>
-        {% if profile.profile_photo %}
-        <img class="avatar" src="{{ url_for('profile_photo') }}" alt="Profile photo">
-        {% else %}
-        <p class="muted">No profile photo yet.</p>
-        {% endif %}
-        <h2 style="margin-top: 1.5rem">Update profile photo</h2>
-        <p class="muted">JPG, PNG, or WebP; maximum size 2 MB.</p>
-        <input type="file" name="profile_photo" accept=".jpg,.jpeg,.png,.webp">
-        {% if profile.profile_photo %}
-        <label class="feeling">
-        </label>
-        {% endif %}
-      </section>
-
+    <form action="{{ url_for('profile') }}" method="post">
       <section>
         <h2>Favorite desired feelings</h2>
         <div class="feelings">

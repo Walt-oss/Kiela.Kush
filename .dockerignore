@@ -1,9 +1,0 @@
-.env
-.env.*
-.git
-.venv
-__pycache__
-instance
-node_modules
-.vscode
-data/strains-kushy_api.2017-11-14.csv
