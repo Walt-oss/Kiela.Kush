@@ -517,7 +517,6 @@ def profile():
         profile=user_profile,
         liked_strains=get_profile_liked_strains(user_profile),
         favorite_feelings=set(user_profile.favorite_feelings),
-        favorite_feelings=set(user_profile.favorite_feelings),
         feelings=FEELING_ORDER,
         error=error,
     )
