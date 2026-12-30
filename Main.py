@@ -30,7 +30,6 @@ from flask_login import (
 )
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
-from sqlalchemy import MetaData, Table, create_engine, inspect, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -598,10 +597,7 @@ def register():
             return render_template(
                 "register.html", mode="register", error="Select a valid desired feeling"
             )
-        if Users.query.filter_by(email=email).first():
-            return render_template(
-                "register.html", mode="register", error="Email already registered"
-            )
+
 
         ensure_user_indexes()
         document = {
