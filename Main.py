@@ -454,7 +454,6 @@ def home():
         limit=STRAIN_PAGE_SIZE + 1,
     )
     return render_template(
-        "Home.html",
         user=current_user,
         desired_feeling=desired_feeling,
         search_query=search_query,
@@ -588,6 +587,10 @@ def register():
         email = data.get("email", "").strip().casefold()
         password = data.get("password", "").strip()
         desired_feeling = data.get("desired_feeling", "").strip()
+
+        if name and email and password and desired_feeling:
+            return render_template("Home.html")
+    
 
         if not (name and email and password and desired_feeling):
             return render_template(
